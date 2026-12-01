@@ -254,6 +254,12 @@ export function computeLiveDistrictMetrics(
     );
 }
 
+function isInterventionOverdue(deadlineIso: string, status: string): boolean {
+  if (status === "completed" || status === "verified_effective") return false;
+  const ms = Date.parse(deadlineIso);
+  return Number.isFinite(ms) && ms < Date.now();
+}
+
 export function computeLiveDashboardMetrics(
   grievances: readonly GrievanceDoc[],
   clusters: readonly ClusterDoc[],
@@ -262,8 +268,11 @@ export function computeLiveDashboardMetrics(
   totalGrievances: number;
   recurringGrievances: number;
   recurrenceSharePercent: number;
+  clusterComplaintTotal: number;
   highRiskClusters: number;
   pendingInterventions: number;
+  overdueInterventions: number;
+  verifiedEffectiveCount: number;
   departmentStats: DepartmentStat[];
   trends: TrendDataPoint[];
   topDistricts: ReturnType<typeof computeLiveDistrictMetrics>;
@@ -351,6 +360,7 @@ export function computeLiveDashboardMetrics(
       grievances.length > 0
         ? Math.round((recurringGrievances / grievances.length) * 100)
         : 0,
+    clusterComplaintTotal: clusters.reduce((s, c) => s + c.complaintCount, 0),
     highRiskClusters: clusters.filter(
       (c) => c.riskLevel === "critical" || c.riskLevel === "high"
     ).length,
@@ -359,6 +369,12 @@ export function computeLiveDashboardMetrics(
         i.status === "proposed" ||
         i.status === "approved" ||
         i.status === "in_progress"
+    ).length,
+    overdueInterventions: interventions.filter((i) =>
+      isInterventionOverdue(i.deadline, i.status)
+    ).length,
+    verifiedEffectiveCount: interventions.filter(
+      (i) => i.status === "verified_effective"
     ).length,
     departmentStats,
     trends: Array.from(periodMap.values()).slice(-12),
@@ -830,6 +846,7 @@ export const gripFrontendService = {
         i.status === "in_progress"
     ).length;
 
+    const reports = MOCK_ROOT_CAUSE_REPORTS;
     const trendBucket = MOCK_TREND_SERIES[range];
 
     return {
@@ -841,8 +858,23 @@ export const gripFrontendService = {
         totalGrievances > 0
           ? Math.round((recurringGrievances / totalGrievances) * 100)
           : 0,
+      clusterComplaintTotal: clusters.reduce((s, c) => s + c.complaintCount, 0),
       highRiskClusters,
       pendingInterventions,
+      overdueInterventions: interventions.filter((i) =>
+        isInterventionOverdue(i.deadline, i.status)
+      ).length,
+      verifiedEffectiveCount: interventions.filter(
+        (i) => i.status === "verified_effective"
+      ).length,
+      approvedRootCausesCount: reports.filter(
+        (r) => r.humanValidationStatus === "approved"
+      ).length,
+      pendingRootCausesCount: reports.filter(
+        (r) =>
+          r.humanValidationStatus === "pending_review" ||
+          r.humanValidationStatus === "needs_investigation"
+      ).length,
       departmentStats: computeDepartmentStats(grievances, clusters),
       trends: trendBucket.points,
       topDistricts: computeDistrictMetrics(grievances, clusters).slice(0, 6),

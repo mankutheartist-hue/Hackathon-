@@ -91,6 +91,7 @@ export interface RootCauseHypothesis {
   explanation: string;
   verificationState: "ai_hypothesis" | "officer_verified" | "disputed";
   evidenceRefs: string[];
+  plausibilityNote?: string;
 }
 
 export interface FiveWhyStep {
@@ -109,6 +110,7 @@ export interface RootCauseReport {
   problemSummary: string;
   observedPatterns: string[];
   probableRootCauses: RootCauseHypothesis[];
+  alternativeExplanations?: string[];
   fiveWhysAnalysis: FiveWhyStep[];
   supportingEvidence: string[];
   contradictoryEvidence: string[];
@@ -139,6 +141,7 @@ export interface InterventionRecord {
   clusterId: string;
   clusterTitle: string;
   rootCauseReportId: string;
+  targetRootCauseSummary?: string;
   title: string;
   description: string;
   actionCategory:
@@ -159,6 +162,9 @@ export interface InterventionRecord {
   postInterventionComplaintCount: number | null;
   effectivenessScore: number | null; // percentage reduction
   effectivenessStatus: "effective" | "partially_effective" | "pending_measurement";
+  measurementSourceLabel?: "caller_reported" | "unmeasured";
+  verificationEvidenceIds?: string[];
+  measurementCaveats?: string[];
   isSynthetic: true;
   updatedAt: string;
 }
@@ -185,8 +191,13 @@ export interface DashboardSummaryData {
   totalGrievances: number;
   recurringGrievances: number;
   recurrenceSharePercent: number;
+  clusterComplaintTotal?: number;
   highRiskClusters: number;
   pendingInterventions: number;
+  overdueInterventions?: number;
+  verifiedEffectiveCount?: number;
+  approvedRootCausesCount?: number;
+  pendingRootCausesCount?: number;
   departmentStats: DepartmentStat[];
   trends: TrendDataPoint[];
   topDistricts: DistrictMetric[];

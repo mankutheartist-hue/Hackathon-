@@ -13,33 +13,33 @@ export const MOCK_TREND_SERIES: Record<
   { label: string; points: TrendDataPoint[] }
 > = {
   "30d": {
-    label: "01 Nov 2026 – 30 Nov 2026",
+    label: "01 Nov 2026 – 30 Nov 2026 (24 Detailed Bilingual Sample Records)",
     points: [
-      { period: "Nov W1", totalComplaints: 42, recurringComplaints: 19, resolvedComplaints: 24 },
-      { period: "Nov W2", totalComplaints: 48, recurringComplaints: 23, resolvedComplaints: 27 },
-      { period: "Nov W3", totalComplaints: 53, recurringComplaints: 28, resolvedComplaints: 29 },
-      { period: "Nov W4", totalComplaints: 46, recurringComplaints: 22, resolvedComplaints: 31 },
+      { period: "Nov W1", totalComplaints: 4, recurringComplaints: 0, resolvedComplaints: 3 },
+      { period: "Nov W2", totalComplaints: 6, recurringComplaints: 3, resolvedComplaints: 3 },
+      { period: "Nov W3", totalComplaints: 8, recurringComplaints: 8, resolvedComplaints: 1 },
+      { period: "Nov W4", totalComplaints: 6, recurringComplaints: 6, resolvedComplaints: 0 },
     ],
   },
   "90d": {
-    label: "01 Sep 2026 – 30 Nov 2026",
+    label: "01 Sep 2026 – 30 Nov 2026 (112 Cluster-Aggregated Complaints in Nov)",
     points: [
-      { period: "Sep W1", totalComplaints: 31, recurringComplaints: 11, resolvedComplaints: 22 },
-      { period: "Sep W3", totalComplaints: 36, recurringComplaints: 14, resolvedComplaints: 24 },
-      { period: "Oct W1", totalComplaints: 39, recurringComplaints: 16, resolvedComplaints: 25 },
-      { period: "Oct W3", totalComplaints: 44, recurringComplaints: 20, resolvedComplaints: 26 },
-      { period: "Nov W1", totalComplaints: 42, recurringComplaints: 19, resolvedComplaints: 24 },
-      { period: "Nov W3", totalComplaints: 53, recurringComplaints: 28, resolvedComplaints: 29 },
+      { period: "Sep 2026", totalComplaints: 18, recurringComplaints: 8, resolvedComplaints: 11 },
+      { period: "Oct 2026", totalComplaints: 22, recurringComplaints: 13, resolvedComplaints: 12 },
+      { period: "Nov W1", totalComplaints: 24, recurringComplaints: 14, resolvedComplaints: 9 },
+      { period: "Nov W2", totalComplaints: 25, recurringComplaints: 16, resolvedComplaints: 8 },
+      { period: "Nov W3", totalComplaints: 31, recurringComplaints: 22, resolvedComplaints: 7 },
+      { period: "Nov W4", totalComplaints: 32, recurringComplaints: 24, resolvedComplaints: 6 },
     ],
   },
   all: {
-    label: "01 Jul 2026 – 30 Nov 2026",
+    label: "01 Jul 2026 – 30 Nov 2026 (Multi-Month Synthetic Cluster Cohort)",
     points: [
-      { period: "Jul 2026", totalComplaints: 112, recurringComplaints: 34, resolvedComplaints: 91 },
-      { period: "Aug 2026", totalComplaints: 128, recurringComplaints: 43, resolvedComplaints: 98 },
-      { period: "Sep 2026", totalComplaints: 135, recurringComplaints: 49, resolvedComplaints: 94 },
-      { period: "Oct 2026", totalComplaints: 164, recurringComplaints: 68, resolvedComplaints: 103 },
-      { period: "Nov 2026", totalComplaints: 189, recurringComplaints: 92, resolvedComplaints: 111 },
+      { period: "Jul 2026", totalComplaints: 14, recurringComplaints: 5, resolvedComplaints: 11 },
+      { period: "Aug 2026", totalComplaints: 16, recurringComplaints: 7, resolvedComplaints: 12 },
+      { period: "Sep 2026", totalComplaints: 18, recurringComplaints: 8, resolvedComplaints: 11 },
+      { period: "Oct 2026", totalComplaints: 22, recurringComplaints: 13, resolvedComplaints: 12 },
+      { period: "Nov 2026", totalComplaints: 112, recurringComplaints: 76, resolvedComplaints: 30 },
     ],
   },
 };
@@ -933,15 +933,23 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
           "When intermittent pumping stops, depressurized mains adjacent to stormwater/sewer drains in Kolar Sector B may draw groundwater/effluent through aged rubber-ring joints.",
         verificationState: "ai_hypothesis",
         evidenceRefs: ["MP-GRV-2026-1041", "MP-GRV-2026-1042", "MP-GRV-2026-1043"],
+        plausibilityNote:
+          "Plausible because 3 distinct Hindi/Hinglish/English reports cite morning startup foul odor and post-outage turbidity, while source OHT chlorination remained normal.",
       },
       {
         hypothesisId: "HYP-01B",
         title: "Premature ticket closure without post-flush residual chlorine verification",
         explanation:
           "Contractor SOP permits closing CM Helpline tickets immediately after dead-end flushing without logging residual chlorine or turbidity at consumer tail-end taps.",
-        verificationState: "officer_verified",
+        verificationState: "ai_hypothesis",
         evidenceRefs: ["MP-GRV-2026-1041", "MP-GRV-2026-1044"],
+        plausibilityNote:
+          "Supported by 2–3x reopens after resolution remarks reading 'Temporary Flush' and 'Chlorination'; still requires formal workflow audit sign-off.",
       },
+    ],
+    alternativeExplanations: [
+      "Localized sump contamination or damaged household service ferrules in specific Sector B lanes rather than main distribution line leakage.",
+      "Intermittent biofilm sloughing inside dead-end CI/PVC pockets during pressure surges even without external sewage ingress.",
     ],
     fiveWhysAnalysis: [
       {
@@ -976,7 +984,7 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
       },
     ],
     supportingEvidence: [
-      "4/4 inspected grievances describe foul odor/turbidity concentrated in early morning supply start.",
+      "4/4 inspected grievances (MP-GRV-2026-1041 to 1044) describe foul odor/turbidity concentrated in early morning supply start.",
       "High reopen rate (64%) indicates symptomatic relief rather than structural repair.",
     ],
     contradictoryEvidence: [
@@ -1025,17 +1033,24 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
         title: "Unbalanced phase loading and undersized 250 kVA DTR capacity",
         explanation:
           "Rapid multi-storey residential load additions in Scheme 54/78 may have pushed evening peak demand above rated transformer capacity on Phase R/Y.",
-        verificationState: "ai_hypothesis",
+        verificationState: "officer_verified",
         evidenceRefs: ["MP-GRV-2026-1051", "MP-GRV-2026-1053"],
+        plausibilityNote:
+          "Verified by Zone-4 field engineer check matching nightly <160V sag in Scheme 78 with DTR #214 thermal trips.",
       },
       {
         hypothesisId: "HYP-02B",
         title: "Repeated HRC fuse replacement masking upstream overload",
         explanation:
           "Linemen replace blown fuses to restore supply quickly instead of triggering automated load-survey escalation after 2 trips in 7 days.",
-        verificationState: "ai_hypothesis",
+        verificationState: "officer_verified",
         evidenceRefs: ["MP-GRV-2026-1051", "MP-GRV-2026-1052"],
+        plausibilityNote:
+          "3 reopens on MP-GRV-2026-1051 cite 'Fuse Replacement' remarks without downstream feeder balancing.",
       },
+    ],
+    alternativeExplanations: [
+      "Loose jumper clamps or corroded LT distribution box terminals heating up during evening humidity rather than core transformer under-sizing.",
     ],
     fiveWhysAnalysis: [
       {
@@ -1070,7 +1085,7 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
       },
     ],
     supportingEvidence: [
-      "3 distinct wards/schemes report identical 19:00–23:00 timing and fuse-replacement closures.",
+      "3 distinct wards/schemes (MP-GRV-2026-1051, 1052, 1053) report identical 19:00–23:00 timing and fuse-replacement closures.",
     ],
     contradictoryEvidence: [
       "No daytime trips reported on the same feeder, ruling out permanent line-to-ground cable fault.",
@@ -1093,7 +1108,7 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
     humanValidationStatus: "approved",
     validatedBy: "Executive Engineer (Indore Zone-4)",
     validatedAt: "2026-11-27T11:20:00Z",
-    validationNotes: "Load audit initiated; DTR augmentation proposal queued for December.",
+    validationNotes: "Load audit initiated; DTR augmentation proposal approved for execution.",
     isAiGenerated: true,
     isSynthetic: true,
     createdAt: "2026-11-26T16:30:00Z",
@@ -1117,8 +1132,13 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
         explanation:
           "Multiple vacant halka charges and single-unit TSM scheduling per tehsil create queueing delays.",
         verificationState: "ai_hypothesis",
-        evidenceRefs: ["MP-GRV-2026-1071", "MP-GRV-2026-1073"],
+        evidenceRefs: ["MP-GRV-2026-1071", "MP-GRV-2026-1072", "MP-GRV-2026-1073"],
+        plausibilityNote:
+          "Plausible across both Gwalior (Morar, Dabra) and Morena (Ambah) because all 3 tickets cite missing Patwari reports or shared TSM rescheduling.",
       },
+    ],
+    alternativeExplanations: [
+      "Unrecorded boundary/co-sharer notices delaying undisputed classification in RCMS without formal objection entries.",
     ],
     fiveWhysAnalysis: [
       {
@@ -1153,7 +1173,7 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
       },
     ],
     supportingEvidence: [
-      "3 complaints across 3 circles report identical >60-day RCMS pendency without formal objection.",
+      "3 complaints (MP-GRV-2026-1071, 1072, 1073) across 3 circles report >60-day RCMS pendency without formal objection.",
     ],
     contradictoryEvidence: [],
     missingInformation: [
@@ -1173,10 +1193,273 @@ export const MOCK_ROOT_CAUSE_REPORTS: RootCauseReport[] = [
     humanValidationStatus: "needs_investigation",
     validatedBy: "Additional Collector (Gwalior)",
     validatedAt: "2026-11-28T10:00:00Z",
-    validationNotes: "Requested RCMS age-bucket extract from NIC district unit before approving policy change.",
+    validationNotes: "Requested RCMS age-bucket extract from NIC district unit before approving intervention.",
     isAiGenerated: true,
     isSynthetic: true,
     createdAt: "2026-11-25T11:00:00Z",
+  },
+  {
+    reportId: "RCR-2026-004",
+    clusterId: "CLU-JBP-URB-03",
+    clusterTitle: "Ranjhi & Gokulpur Silt-Choked Drains & Missed Collection",
+    departmentName: "Urban Administration & Housing",
+    districtSummary: "Jabalpur (Wards 62 & 63)",
+    problemSummary:
+      "Stormwater drains near Ranjhi Main Market and Gokulpur overflow repeatedly onto roadways because door-to-door tipper skips push waste into open drains while crews perform surface-only junction clearing.",
+    observedPatterns: [
+      "Waste collection dropped to twice weekly in Wards 62–63, triggering illegal dumping into side drains.",
+      "Manual clearing at junction points leaves upstream culvert silt untouched, causing reopens.",
+    ],
+    probableRootCauses: [
+      {
+        hypothesisId: "HYP-03A",
+        title: "Reduced tipper route frequency driving solid-waste dumping into open drains",
+        explanation:
+          "Twice-weekly tipper attendance in Wards 62 & 63 causes households and market stalls to discard waste into stormwater channels, choking flow downstream.",
+        verificationState: "officer_verified",
+        evidenceRefs: ["MP-GRV-2026-1061", "MP-GRV-2026-1062"],
+        plausibilityNote:
+          "Verified against Ward 62–63 route attendance sheets and recurring drain blockages.",
+      },
+      {
+        hypothesisId: "HYP-03B",
+        title: "Surface-only manual junction desilting without suction-jetting of outfall culverts",
+        explanation:
+          "Sanitation crews cleared visible mouth points only, leaving deep silt plugs intact near Ranjhi bus stand.",
+        verificationState: "officer_verified",
+        evidenceRefs: ["MP-GRV-2026-1061", "MP-GRV-2026-1063"],
+        plausibilityNote:
+          "Confirmed by resolution remark 'Partial Desilting' followed by ticket reopen.",
+      },
+    ],
+    alternativeExplanations: [
+      "Encroachment slabs over roadside drains preventing routine sweeping access near market stalls.",
+    ],
+    fiveWhysAnalysis: [
+      {
+        level: 1,
+        question: "Why does wastewater overflow at Ranjhi Main Market & Bus Stand?",
+        finding: "Stormwater outfalls are obstructed by compacted silt and plastic waste.",
+        evidenceNote: "MP-GRV-2026-1061 & 1063.",
+      },
+      {
+        level: 2,
+        question: "Why did solid waste accumulate rapidly between cleanings?",
+        finding: "Door-to-door tipper service fell to 2 days/week in Wards 62–63.",
+        evidenceNote: "MP-GRV-2026-1062 Hinglish report.",
+      },
+      {
+        level: 3,
+        question: "Why did prior sanitation closures fail within weeks?",
+        finding: "Crews only cleared junction mouths manually instead of deploying suction-jetting along the full stretch.",
+        evidenceNote: "Resolution remark 'Partial Desilting' on MP-GRV-2026-1061.",
+      },
+      {
+        level: 4,
+        question: "Why were missed tipper trips not caught at zonal level?",
+        finding: "Route completion logs relied on manual muster sheets rather than GPS trip geo-fencing.",
+        evidenceNote: "Zonal operational audit.",
+      },
+      {
+        level: 5,
+        question: "Why aren't waste collection drops linked to drainage hotspot maintenance?",
+        finding: "Solid-waste and drain-desilting schedules run in separate contractor silos.",
+        evidenceNote: "Urban Administration workflow gap.",
+      },
+    ],
+    supportingEvidence: [
+      "3 bilingual records (MP-GRV-2026-1061, 1062, 1063) connect missed tipper days directly with drain overflow.",
+    ],
+    contradictoryEvidence: [
+      "MP-GRV-2026-1063 stayed resolved after JCB suction clearing on 24 Nov, confirming mechanical clearing works where applied.",
+    ],
+    missingInformation: [
+      "Full 30-day GPS odometer export for Ward 62–63 tipper vehicles.",
+    ],
+    confidence: 0.85,
+    confidenceLabel: "High",
+    confidenceExplanation:
+      "Strong cross-evidence between missed tipper collection, partial manual desilting remarks, and positive suction-clearing response.",
+    recommendedInvestigations: [
+      "Cross-check tipper GPS logs with market-zone overflow hotspots.",
+    ],
+    recommendedInterventions: [
+      "Mandate bi-weekly suction-cum-jetting and bind contractor payments to GPS-verified daily tipper coverage.",
+    ],
+    humanValidationStatus: "approved",
+    validatedBy: "Zonal Commissioner (Jabalpur Municipal Corp)",
+    validatedAt: "2026-11-20T10:30:00Z",
+    validationNotes: "Approved root cause; mechanical desilting and GPS tipper monitoring authorized.",
+    isAiGenerated: true,
+    isSynthetic: true,
+    createdAt: "2026-11-18T09:00:00Z",
+  },
+  {
+    reportId: "RCR-2026-005",
+    clusterId: "CLU-UJN-PWD-05",
+    clusterTitle: "Ujjain Post-Trenching Patch Failure Over Subsurface Leaks",
+    departmentName: "Public Works Department (PWD)",
+    districtSummary: "Ujjain (Wards 11 & 18)",
+    problemSummary:
+      "Cold-mix road patches over pipeline-excavated corridors on Agar Road and Freeganj strip fail within two weeks due to unsealed subsurface water seepage and lack of joint PWD–PHE pre-closure sign-off.",
+    observedPatterns: [
+      "Surface patches fail repeatedly at pipeline crossings despite quick contractor turnaround.",
+    ],
+    probableRootCauses: [
+      {
+        hypothesisId: "HYP-05A",
+        title: "Resurfacing executed over active subsurface water seepage without PHE leak clearance",
+        explanation:
+          "PWD crews apply cold-mix asphalt before PHE verifies zero pipe/drain seepage beneath the trench bed, stripping binder adhesion.",
+        verificationState: "officer_verified",
+        evidenceRefs: ["MP-GRV-2026-1081", "MP-GRV-2026-1082"],
+        plausibilityNote:
+          "Verified from resolution remark 'Cold-mix patch applied without sealing leak' and 2x reopen on MP-GRV-2026-1082.",
+      },
+    ],
+    alternativeExplanations: [
+      "Heavy commercial axle loading on Agar Road during festival traffic compressing uncompacted trench backfill.",
+    ],
+    fiveWhysAnalysis: [
+      {
+        level: 1,
+        question: "Why do road patches on Agar Road and Freeganj fail within 14 days?",
+        finding: "Moisture beneath the cold-mix patch weakens sub-base compaction.",
+        evidenceNote: "MP-GRV-2026-1081 & 1082.",
+      },
+      {
+        level: 2,
+        question: "Why is moisture present under newly patched road cuts?",
+        finding: "Utility pipeline seepage is not sealed prior to road restoration.",
+        evidenceNote: "Resolution remark on MP-GRV-2026-1082.",
+      },
+      {
+        level: 3,
+        question: "Why does PWD resurface over an unsealed utility trench?",
+        finding: "No inter-departmental sign-off gate exists between PHE trench backfilling and PWD asphalt restoration.",
+        evidenceNote: "Cross-department SOP gap.",
+      },
+      {
+        level: 4,
+        question: "Why was cold-mix used instead of compacted hot-mix?",
+        finding: "Emergency patch contracts incentivize rapid closure over sub-base moisture testing.",
+        evidenceNote: "Contract SLA structure.",
+      },
+      {
+        level: 5,
+        question: "Why didn't coordination happen via CM Helpline?",
+        finding: "Tickets are routed to PWD alone based on surface symptom ('pothole') rather than trench origin.",
+        evidenceNote: "Routing classification gap.",
+      },
+    ],
+    supportingEvidence: [
+      "MP-GRV-2026-1081 & MP-GRV-2026-1082 both trace potholes to post-pipeline trenching sites.",
+    ],
+    contradictoryEvidence: [],
+    missingInformation: [
+      "Core compaction test density records for Agar Road trench restoration.",
+    ],
+    confidence: 0.8,
+    confidenceLabel: "High",
+    confidenceExplanation:
+      "Clear inter-departmental handoff failure documented in existing resolution remarks.",
+    recommendedInvestigations: [
+      "Inspect moisture content and compaction on open Agar Road utility cuts.",
+    ],
+    recommendedInterventions: [
+      "Enforce joint PHE–PWD utility trench leak-clearance checklist prior to resurfacing.",
+    ],
+    humanValidationStatus: "approved",
+    validatedBy: "Superintending Engineer, PWD (Ujjain)",
+    validatedAt: "2026-11-16T14:00:00Z",
+    validationNotes: "Joint PHE–PWD checklist endorsed for Freeganj & Agar Road corridors.",
+    isAiGenerated: true,
+    isSynthetic: true,
+    createdAt: "2026-11-14T11:30:00Z",
+  },
+  {
+    reportId: "RCR-2026-006",
+    clusterId: "CLU-REW-HLT-06",
+    clusterTitle: "Rewa OPD Essential Drug & CHC Reagent Indent Stockouts",
+    departmentName: "Public Health & Family Welfare",
+    districtSummary: "Rewa (Hospital Zone & Govindgarh CHC)",
+    problemSummary:
+      "District Hospital OPD chronic NCD drug counters and rural CHC CBC lab reagents run dry for 1–2 weeks before emergency local purchase indents are raised.",
+    observedPatterns: [
+      "Reactive indents are triggered only after zero-stock occurs at OPD/lab counter.",
+    ],
+    probableRootCauses: [
+      {
+        hypothesisId: "HYP-06A",
+        title: "Missing automated minimum-buffer reorder threshold at CMHO district warehouse",
+        explanation:
+          "Manual monthly indenting fails to account for seasonal winter OPD footfall surges for hypertension, diabetes, and CBC testing.",
+        verificationState: "ai_hypothesis",
+        evidenceRefs: ["MP-GRV-2026-1091", "MP-GRV-2026-1092"],
+        plausibilityNote:
+          "Plausible because MP-GRV-2026-1091 shows local purchase indent raised only after 2 weeks of stockout while CHC Govindgarh faces parallel CBC reagent depletion.",
+      },
+    ],
+    alternativeExplanations: [
+      "State medical corporation (MPPHSCL) regional depot transport delay rather than district warehouse indent timing.",
+    ],
+    fiveWhysAnalysis: [
+      {
+        level: 1,
+        question: "Why are chronic OPD drugs and CBC reagents unavailable for patients?",
+        finding: "Counters run out of stock for up to two weeks before replenishment arrives.",
+        evidenceNote: "MP-GRV-2026-1091 & 1092.",
+      },
+      {
+        level: 2,
+        question: "Why aren't replacement stocks delivered before counter depletion?",
+        finding: "Emergency local purchase indents are initiated post-stockout rather than at a 15-day buffer level.",
+        evidenceNote: "Resolution remark 'Emergency local purchase indent raised'.",
+      },
+      {
+        level: 3,
+        question: "Why isn't buffer depletion flagged automatically?",
+        finding: "OPD pharmacy and CHC lab consumption logs are not reconciled weekly against CMHO store minimums.",
+        evidenceNote: "Supply-chain visibility gap.",
+      },
+      {
+        level: 4,
+        question: "Why do CHC labs face simultaneous reagent shortages?",
+        finding: "Diagnostic reagents follow the same ad-hoc manual indent batching.",
+        evidenceNote: "CHC Govindgarh report (MP-GRV-2026-1092).",
+      },
+      {
+        level: 5,
+        question: "Why haven't repeat citizen complaints altered store threshold rules?",
+        finding: "Grievances are closed per single local-purchase batch without structural reorder policy updates.",
+        evidenceNote: "Preventive governance gap.",
+      },
+    ],
+    supportingEvidence: [
+      "MP-GRV-2026-1091 (OPD NCD drugs) & MP-GRV-2026-1092 (CHC CBC reagents) show concurrent buffer depletion.",
+    ],
+    contradictoryEvidence: [],
+    missingInformation: [
+      "Last 90 days MPPHSCL warehouse dispatch vs CMHO indent date ledger.",
+      "Weekly OPD patient dispensation counts for diabetes and hypertension drugs.",
+    ],
+    confidence: 0.74,
+    confidenceLabel: "Moderate",
+    confidenceExplanation:
+      "Clear post-stockout reactive indent signature, though depot supply delays vs district indent lag require ledger verification.",
+    recommendedInvestigations: [
+      "Audit CMHO vs MPPHSCL indent-to-receipt lead times for top-30 essential drugs and CBC reagents.",
+    ],
+    recommendedInterventions: [
+      "Enforce automated 15-day minimum buffer reorder alerts across Rewa district stores.",
+    ],
+    humanValidationStatus: "pending_review",
+    validatedBy: null,
+    validatedAt: null,
+    validationNotes: null,
+    isAiGenerated: true,
+    isSynthetic: true,
+    createdAt: "2026-11-26T10:15:00Z",
   },
 ];
 
@@ -1186,6 +1469,8 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     clusterId: "CLU-BPL-PHE-01",
     clusterTitle: "Kolar & Shahpura Water Contamination After Outage Cycles",
     rootCauseReportId: "RCR-2026-001",
+    targetRootCauseSummary:
+      "Pending sign-off on negative-pressure back-siphonage & unverified ticket-closure SOP (RCR-2026-001).",
     title: "Replace Sector B Corroded Pipe Joints & Mandate Tail-End Chlorine Log",
     description:
       "Excavate and replace 600m compromised rubber-ring joints adjacent to Ward 14 drain crossing and require geo-tagged residual chlorine photo proof prior to closing PHE contamination tickets.",
@@ -1202,6 +1487,11 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     postInterventionComplaintCount: null,
     effectivenessScore: null,
     effectivenessStatus: "pending_measurement",
+    measurementSourceLabel: "unmeasured",
+    verificationEvidenceIds: [],
+    measurementCaveats: [
+      "Action is in progress; post-repair measurement cannot begin until trench replacement and chlorination SOP rollout finish.",
+    ],
     isSynthetic: true,
     updatedAt: "2026-11-29T10:00:00Z",
   },
@@ -1210,6 +1500,8 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     clusterId: "CLU-IND-PWR-02",
     clusterTitle: "Vijay Nagar & Scheme 54 Evening Feeder Overload Tripping",
     rootCauseReportId: "RCR-2026-002",
+    targetRootCauseSummary:
+      "Approved finding: unbalanced phase loading on 250 kVA DTR #214 masked by repeated fuse swaps (RCR-2026-002).",
     title: "Phase Rebalancing & 400 kVA DTR Augmentation at Scheme 54",
     description:
       "Complete 72-hour three-phase load audit, redistribute single-phase evening loads, upgrade DTR #214 from 250 kVA to 400 kVA, and enforce auto-escalation on repeated fuse swaps.",
@@ -1226,6 +1518,11 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     postInterventionComplaintCount: null,
     effectivenessScore: null,
     effectivenessStatus: "pending_measurement",
+    measurementSourceLabel: "unmeasured",
+    verificationEvidenceIds: [],
+    measurementCaveats: [
+      "Approved for execution; effectiveness will depend on validating post-augmentation evening peak load (19:00–23:00).",
+    ],
     isSynthetic: true,
     updatedAt: "2026-11-28T16:40:00Z",
   },
@@ -1233,7 +1530,9 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     interventionId: "INT-2026-03",
     clusterId: "CLU-JBP-URB-03",
     clusterTitle: "Ranjhi & Gokulpur Silt-Choked Drains & Missed Collection",
-    rootCauseReportId: "RCR-2026-001",
+    rootCauseReportId: "RCR-2026-004",
+    targetRootCauseSummary:
+      "Approved finding: twice-weekly tipper gaps + surface-only manual junction desilting (RCR-2026-004).",
     title: "Bi-Weekly Mechanical Desilting & GPS Waste Tipper Verification",
     description:
       "Deploy suction-cum-jetting unit across Ranjhi Main Market & Gokulpur outfall drains and link tipper route GPS logs to Ward 62–63 supervisor roster.",
@@ -1250,6 +1549,13 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     postInterventionComplaintCount: 4,
     effectivenessScore: 76,
     effectivenessStatus: "effective",
+    measurementSourceLabel: "caller_reported",
+    verificationEvidenceIds: ["MP-GRV-2026-1061", "MP-GRV-2026-1062", "MP-GRV-2026-1063"],
+    measurementCaveats: [
+      "Observation window is 14 days (short-term): sustained impact requires monitoring across heavy rainfall days.",
+      "Dry post-monsoon weather may partly lower stormwater drain overflow volume independently of desilting.",
+      "Starter Tier tracking records metric as caller_reported; cross-check against tipper GPS muster is recommended.",
+    ],
     isSynthetic: true,
     updatedAt: "2026-11-29T09:10:00Z",
   },
@@ -1257,7 +1563,9 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     interventionId: "INT-2026-04",
     clusterId: "CLU-UJN-PWD-05",
     clusterTitle: "Ujjain Post-Trenching Patch Failure Over Subsurface Leaks",
-    rootCauseReportId: "RCR-2026-001",
+    rootCauseReportId: "RCR-2026-005",
+    targetRootCauseSummary:
+      "Approved finding: cold-mix resurfacing performed before PHE subsurface leak sealing (RCR-2026-005).",
     title: "Joint PHE–PWD Utility Trench Clearance Protocol",
     description:
       "Mandate joint leak-free signoff from PHE before PWD executes bituminous resurfacing on excavated corridors in Freeganj and Agar Road.",
@@ -1274,6 +1582,12 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     postInterventionComplaintCount: 3,
     effectivenessScore: 73,
     effectivenessStatus: "effective",
+    measurementSourceLabel: "caller_reported",
+    verificationEvidenceIds: ["MP-GRV-2026-1081", "MP-GRV-2026-1082"],
+    measurementCaveats: [
+      "Awaiting independent analyst effectiveness review; small sample size (11 -> 3) warrants 30-day wet-surface follow-up.",
+      "Reporting drop may partly reflect temporary citizen fatigue before next pipeline excavation cycle.",
+    ],
     isSynthetic: true,
     updatedAt: "2026-11-27T15:00:00Z",
   },
@@ -1282,6 +1596,8 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     clusterId: "CLU-GWL-REV-04",
     clusterTitle: "Gwalior–Chambal Undisputed Mutation SLA Breach Pattern",
     rootCauseReportId: "RCR-2026-003",
+    targetRootCauseSummary:
+      "Further investigation requested: Patwari charge backlog & shared TSM schedule (RCR-2026-003).",
     title: "RCMS 30-Day Age-Bucket Escalation & TSM Survey Roster",
     description:
       "Institute weekly SDM review of undisputed Namantaran cases aged >30 days and publish fixed tehsil-wise TSM demarcation calendars.",
@@ -1298,6 +1614,11 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     postInterventionComplaintCount: null,
     effectivenessScore: null,
     effectivenessStatus: "pending_measurement",
+    measurementSourceLabel: "unmeasured",
+    verificationEvidenceIds: [],
+    measurementCaveats: [
+      "Proposed only; blocked pending RCMS age-bucket extract and RCR-2026-003 analyst approval.",
+    ],
     isSynthetic: true,
     updatedAt: "2026-11-28T12:00:00Z",
   },
@@ -1305,7 +1626,9 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     interventionId: "INT-2026-06",
     clusterId: "CLU-REW-HLT-06",
     clusterTitle: "Rewa OPD Essential Drug & CHC Reagent Indent Stockouts",
-    rootCauseReportId: "RCR-2026-001",
+    rootCauseReportId: "RCR-2026-006",
+    targetRootCauseSummary:
+      "Pending review: reactive local purchase indents raised post-stockout without 15-day buffer alert (RCR-2026-006).",
     title: "Automated 15-Day Buffer Reorder Alert for Rewa District Stores",
     description:
       "Configure low-stock threshold alerts at CMHO warehouse for top-30 chronic NCD drugs and CBC reagents with pre-approved rate-contract emergency indents.",
@@ -1314,7 +1637,7 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     assignedOfficer: "Dr. N. Patel (CMHO, Rewa)",
     districtScope: "Rewa · District Hospital & CHCs",
     priority: "critical",
-    deadline: "2026-12-05",
+    deadline: "2026-11-28",
     status: "proposed",
     expectedOutcome: "Maintain zero >48h stockouts of insulin, antihypertensives, and CBC reagents.",
     verificationPeriod: "30 days post-implementation",
@@ -1322,6 +1645,11 @@ export const MOCK_INTERVENTIONS: InterventionRecord[] = [
     postInterventionComplaintCount: null,
     effectivenessScore: null,
     effectivenessStatus: "pending_measurement",
+    measurementSourceLabel: "unmeasured",
+    verificationEvidenceIds: [],
+    measurementCaveats: [
+      "Overdue past 2026-11-28 target deadline while RCR-2026-006 awaits root-cause verification.",
+    ],
     isSynthetic: true,
     updatedAt: "2026-11-29T08:00:00Z",
   },
