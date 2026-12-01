@@ -272,7 +272,7 @@ describe("Phase 4 Collection Schemas & Full Array Element Validation", () => {
         completedBy: "usr_officer_1",
         completedAt: VALID_TS,
         postInterventionRecurrence: 2,
-        measurementSource: "deterministic_grievance_query",
+        measurementSource: "caller_reported",
         verificationWindowDays: 14,
         verificationEvidenceIds: ["grv_1", "bad id!"],
         effectivenessSummary: "Measured 80% reduction over 14 days.",
@@ -283,7 +283,7 @@ describe("Phase 4 Collection Schemas & Full Array Element Validation", () => {
       })
     ).toThrow();
 
-    // Index 1 oversized string in importJob errors[] must fail
+    // Index 1 oversized string or empty string in importJob errors[] must fail
     expect(() =>
       ImportJobDocSchema.parse({
         importId: "imp_1",
@@ -295,6 +295,22 @@ describe("Phase 4 Collection Schemas & Full Array Element Validation", () => {
         verificationMode: "caller_reported",
         sampleGrievanceId: null,
         errors: ["ok", "z".repeat(501)],
+        createdBy: "usr_1",
+        createdAt: VALID_TS,
+      })
+    ).toThrow();
+
+    expect(() =>
+      ImportJobDocSchema.parse({
+        importId: "imp_2",
+        fileName: "data.csv",
+        totalRecords: 2,
+        validRecords: 1,
+        rejectedRecords: 1,
+        status: "previewed",
+        verificationMode: "caller_reported",
+        sampleGrievanceId: null,
+        errors: ["ok", "   "],
         createdBy: "usr_1",
         createdAt: VALID_TS,
       })
@@ -491,14 +507,71 @@ describe("Phase 4 Repositories", () => {
     ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_STATUS_TRANSITION" });
   });
 
-  it("InterventionsRepository validates active officer on creation & reassignment and separates completion from evidence-backed verification", async () => {
-    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+  it("InterventionsRepository enforces referential integrity, active officer checks, strict recurrence decrease, and valid evidence IDs", async () => {
+    const queryBodies: string[] = [];
+    const commitBodies: string[] = [];
+    let verifiedCommitted = false;
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const target = String(url);
       if (target.endsWith("/clusters/cls_1")) {
-        return new Response(JSON.stringify(makeRestDoc("clusters/cls_1", {})), { status: 200 });
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("clusters/cls_1", {
+              clusterId: { stringValue: "cls_1" },
+              department: { stringValue: "Energy" },
+              status: { stringValue: "active" },
+            })
+          ),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith("/clusters/cls_resolved")) {
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("clusters/cls_resolved", {
+              clusterId: { stringValue: "cls_resolved" },
+              department: { stringValue: "Energy" },
+              status: { stringValue: "resolved" },
+            })
+          ),
+          { status: 200 }
+        );
       }
       if (target.endsWith("/rootCauseReports/rcr_1")) {
-        return new Response(JSON.stringify(makeRestDoc("rootCauseReports/rcr_1", {})), { status: 200 });
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("rootCauseReports/rcr_1", {
+              reportId: { stringValue: "rcr_1" },
+              clusterId: { stringValue: "cls_1" },
+              validationStatus: { stringValue: "approved" },
+            })
+          ),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith("/rootCauseReports/rcr_other_cluster")) {
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("rootCauseReports/rcr_other_cluster", {
+              reportId: { stringValue: "rcr_other_cluster" },
+              clusterId: { stringValue: "cls_other" },
+              validationStatus: { stringValue: "approved" },
+            })
+          ),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith("/rootCauseReports/rcr_pending")) {
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("rootCauseReports/rcr_pending", {
+              reportId: { stringValue: "rcr_pending" },
+              clusterId: { stringValue: "cls_1" },
+              validationStatus: { stringValue: "pending_review" },
+            })
+          ),
+          { status: 200 }
+        );
       }
       if (target.endsWith("/users/usr_analyst_not_officer")) {
         return new Response(
@@ -536,6 +609,36 @@ describe("Phase 4 Repositories", () => {
           { status: 200 }
         );
       }
+      if (target.endsWith("/users/usr_officer_pii_denied")) {
+        return new Response(
+          JSON.stringify({
+            error: { code: 403, status: "PERMISSION_DENIED", message: "Denied" },
+          }),
+          { status: 403 }
+        );
+      }
+      if (target.endsWith("/grievances/grv_before")) {
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("grievances/grv_before", {
+              grievanceId: { stringValue: "grv_before" },
+              clusterId: { stringValue: "cls_1" },
+            })
+          ),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith("/grievances/grv_other_cluster")) {
+        return new Response(
+          JSON.stringify(
+            makeRestDoc("grievances/grv_other_cluster", {
+              grievanceId: { stringValue: "grv_other_cluster" },
+              clusterId: { stringValue: "cls_other" },
+            })
+          ),
+          { status: 200 }
+        );
+      }
       if (target.endsWith("/interventions/int_1")) {
         return new Response(
           JSON.stringify(makeRestDoc("interventions/int_1", makeInterventionFields())),
@@ -547,9 +650,40 @@ describe("Phase 4 Repositories", () => {
           JSON.stringify(
             makeRestDoc(
               "interventions/int_completed",
+              verifiedCommitted
+                ? makeInterventionFields({
+                    interventionId: { stringValue: "int_completed" },
+                    status: { stringValue: "verified_effective" },
+                    completedBy: { stringValue: "usr_officer_1" },
+                    completedAt: { timestampValue: VALID_TS },
+                    postInterventionRecurrence: { integerValue: "2" },
+                    measurementSource: { stringValue: "caller_reported" },
+                    verificationWindowDays: { integerValue: "14" },
+                    verificationEvidenceIds: { arrayValue: { values: [{ stringValue: "grv_before" }] } },
+                    effectivenessSummary: { stringValue: "Recurrence dropped from 10 to 2 over 14 days." },
+                    effectivenessVerifiedBy: { stringValue: "usr_analyst_1" },
+                    effectivenessVerifiedAt: { timestampValue: VALID_TS },
+                  })
+                : makeInterventionFields({
+                    interventionId: { stringValue: "int_completed" },
+                    status: { stringValue: "completed" },
+                    completedBy: { stringValue: "usr_officer_1" },
+                    completedAt: { timestampValue: VALID_TS },
+                  })
+            )
+          ),
+          { status: 200 }
+        );
+      }
+      if (target.endsWith("/interventions/int_zero_baseline")) {
+        return new Response(
+          JSON.stringify(
+            makeRestDoc(
+              "interventions/int_zero_baseline",
               makeInterventionFields({
-                interventionId: { stringValue: "int_completed" },
+                interventionId: { stringValue: "int_zero_baseline" },
                 status: { stringValue: "completed" },
+                baselineRecurrence: { integerValue: "0" },
                 completedBy: { stringValue: "usr_officer_1" },
                 completedAt: { timestampValue: VALID_TS },
               })
@@ -559,6 +693,7 @@ describe("Phase 4 Repositories", () => {
         );
       }
       if (target.endsWith(":runQuery")) {
+        queryBodies.push(String(init?.body ?? ""));
         return new Response(
           JSON.stringify([
             {
@@ -576,6 +711,11 @@ describe("Phase 4 Repositories", () => {
         );
       }
       if (target.endsWith(":commit")) {
+        const bodyStr = String(init?.body ?? "");
+        commitBodies.push(bodyStr);
+        if (bodyStr.includes('"verified_effective"')) {
+          verifiedCommitted = true;
+        }
         return new Response(
           JSON.stringify({ commitTime: VALID_TS, writeResults: [{ updateTime: VALID_TS }] }),
           { status: 200 }
@@ -609,10 +749,49 @@ describe("Phase 4 Repositories", () => {
       effectivenessVerifiedAt: null,
     };
 
+    // Reject mismatched clusterId between rootCauseReport and intervention
+    await expect(
+      repo.createIntervention(
+        { ...baseInput, rootCauseReportId: "rcr_other_cluster", assignedOfficer: "usr_officer_1" },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_RELATIONSHIP" });
+
+    // Reject unapproved rootCauseReport
+    await expect(
+      repo.createIntervention(
+        { ...baseInput, rootCauseReportId: "rcr_pending", assignedOfficer: "usr_officer_1" },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "UNAPPROVED_ROOT_CAUSE_REPORT" });
+
+    // Reject department mismatch with cluster
+    await expect(
+      repo.createIntervention(
+        { ...baseInput, department: "Water Supply", assignedOfficer: "usr_officer_1" },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_RELATIONSHIP" });
+
+    // Reject resolved cluster
+    await expect(
+      repo.createIntervention(
+        { ...baseInput, clusterId: "cls_resolved", assignedOfficer: "usr_officer_1" },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_RELATIONSHIP" });
+
     // Reject non-officer user on create
     await expect(
       repo.createIntervention({ ...baseInput, assignedOfficer: "usr_analyst_not_officer" }, TEST_TOKEN)
     ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_ASSIGNED_OFFICER" });
+
+    // Analyst caller who gets 403 on GET /users/{officer} defers officer check to Firestore Rules on :commit
+    const createdByAnalyst = await repo.createIntervention(
+      { ...baseInput, assignedOfficer: "usr_officer_pii_denied" },
+      TEST_TOKEN
+    );
+    expect(createdByAnalyst.data.status).toBe("proposed");
 
     // Reject suspended officer on reassignment
     await expect(
@@ -649,10 +828,117 @@ describe("Phase 4 Repositories", () => {
       )
     ).rejects.toMatchObject({ statusCode: 400, code: "EVIDENCE_REQUIRED" });
 
-    // Deterministic grievance query counts only post-completion grievances
+    // Block equal recurrence count (10 === 10 is NOT a demonstrated reduction)
+    await expect(
+      repo.verifyEffectiveness(
+        "int_completed",
+        {
+          actorUid: "usr_analyst_1",
+          verificationWindowDays: 14,
+          verificationEvidenceIds: ["grv_before"],
+          effectivenessSummary: "Unchanged recurrence count should not pass.",
+          postInterventionRecurrence: 10,
+        },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "NOT_EFFECTIVE" });
+
+    // Block fabricated / non-existent verificationEvidenceId
+    await expect(
+      repo.verifyEffectiveness(
+        "int_completed",
+        {
+          actorUid: "usr_analyst_1",
+          verificationWindowDays: 14,
+          verificationEvidenceIds: ["grv_before", "grv_fabricated"],
+          effectivenessSummary: "Recurrence dropped from 10 to 2 over 14 days.",
+          postInterventionRecurrence: 2,
+        },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_EVIDENCE_REFERENCE" });
+
+    // Block evidence grievance belonging to another cluster
+    await expect(
+      repo.verifyEffectiveness(
+        "int_completed",
+        {
+          actorUid: "usr_analyst_1",
+          verificationWindowDays: 14,
+          verificationEvidenceIds: ["grv_other_cluster"],
+          effectivenessSummary: "Recurrence dropped from 10 to 2 over 14 days.",
+          postInterventionRecurrence: 2,
+        },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_EVIDENCE_REFERENCE" });
+
+    // Block zero baselineRecurrence (cannot verify improvement when baseline == 0)
+    await expect(
+      repo.verifyEffectiveness(
+        "int_zero_baseline",
+        {
+          actorUid: "usr_analyst_1",
+          verificationWindowDays: 14,
+          verificationEvidenceIds: ["grv_before"],
+          effectivenessSummary: "Baseline was zero so reduction is unprovable.",
+          postInterventionRecurrence: 0,
+        },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "NOT_EFFECTIVE" });
+
+    // Valid verification sets measurementSource to honest caller_reported
+    const verified = await repo.verifyEffectiveness(
+      "int_completed",
+      {
+        actorUid: "usr_analyst_1",
+        verificationWindowDays: 14,
+        verificationEvidenceIds: ["grv_before"],
+        effectivenessSummary: "Recurrence dropped from 10 to 2 over 14 days.",
+        postInterventionRecurrence: 2,
+      },
+      TEST_TOKEN
+    );
+    const verifyCommit = commitBodies.find((b) => b.includes('"verified_effective"'));
+    expect(verifyCommit).toBeDefined();
+    expect(verifyCommit).toContain('"measurementSource":{"stringValue":"caller_reported"}');
+    expect(verifyCommit).toContain('"postInterventionRecurrence":{"integerValue":"2"}');
+    expect(verifyCommit).not.toContain("deterministic_grievance_query");
+    expect(verified.data.status).toBe("verified_effective");
+    expect(verified.data.measurementSource).toBe("caller_reported");
+
+    // Deterministic query helper includes status IN filter for Firestore Rules compliance
     const measured = await repo.computePostInterventionRecurrence("cls_1", VALID_TS, TEST_TOKEN);
     expect(measured.count).toBe(1);
     expect(measured.evidenceGrievanceIds).toEqual(["grv_before", "grv_after"]);
+    expect(queryBodies[0]).toContain('"fieldPath":"status"');
+    expect(queryBodies[0]).toContain('"op":"IN"');
+  });
+
+  it("GrievancesRepository and ClustersRepository include required status filters on list queries", async () => {
+    const runQueryBodies: string[] = [];
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith(":runQuery")) {
+        runQueryBodies.push(String(init?.body ?? ""));
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const client = new FirestoreRestClient({ fetchFn: fetchMock as unknown as typeof fetch });
+    const grievancesRepo = new GrievancesRepository(client);
+    const clustersRepo = new ClustersRepository(client);
+
+    await grievancesRepo.listFiltered({}, TEST_TOKEN);
+    await clustersRepo.listBounded({ district: "Bhopal" }, TEST_TOKEN);
+
+    expect(runQueryBodies).toHaveLength(2);
+    expect(runQueryBodies[0]).toContain('"fieldPath":"status"');
+    expect(runQueryBodies[0]).toContain('"reopened"');
+    expect(runQueryBodies[1]).toContain('"fieldPath":"status"');
+    expect(runQueryBodies[1]).toContain('"mitigating"');
+    expect(runQueryBodies[1]).toContain('"Bhopal"');
   });
 
   it("AuditLogsRepository blocks system_verified trustLevel in Starter Tier and forces caller_reported", async () => {
@@ -804,5 +1090,31 @@ describe("Phase 4 Repositories", () => {
         TEST_TOKEN
       )
     ).rejects.toBeInstanceOf(AppError);
+
+    // Non-zero index array element validation on update (rejected by Zod before Firestore fetch)
+    await expect(
+      rootCausesRepo.updateContent(
+        "rcr_1",
+        { fiveWhys: ["Valid Why 1", "x"] },
+        TEST_TOKEN
+      )
+    ).rejects.toMatchObject({ statusCode: 400, code: "VALIDATION_ERROR" });
+
+    // ImportJob whitespace error string rejected at non-zero index
+    expect(() =>
+      ImportJobDocSchema.parse({
+        importId: "imp_ws_err",
+        fileName: "grievances.csv",
+        totalRecords: 2,
+        validRecords: 1,
+        rejectedRecords: 1,
+        status: "previewed",
+        verificationMode: "caller_reported",
+        sampleGrievanceId: null,
+        errors: ["Row 1 invalid", "   "],
+        createdBy: "usr_analyst_1",
+        createdAt: VALID_TS,
+      })
+    ).toThrow();
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import type { DepartmentStat, TrendDataPoint } from "@/types/frontend";
 
 export function ComplaintTrendChart({
@@ -10,6 +11,7 @@ export function ComplaintTrendChart({
   data: TrendDataPoint[];
   dateRangeLabel: string;
 }) {
+  const prefersReduced = useReducedMotion();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   if (data.length === 0) {
@@ -113,19 +115,25 @@ export function ComplaintTrendChart({
           );
         })}
 
-        <path
+        <motion.path
           d={totalPath}
           fill="none"
           stroke="#1e293b"
           strokeWidth="2"
           strokeLinejoin="round"
+          initial={prefersReduced ? false : { pathLength: 0, opacity: 0.4 }}
+          animate={{ pathLength: 1, opacity: 1 }}
+          transition={{ duration: prefersReduced ? 0 : 0.45, ease: "easeOut" }}
         />
-        <path
+        <motion.path
           d={recurringPath}
           fill="none"
           stroke="#1d4ed8"
           strokeWidth="2"
           strokeLinejoin="round"
+          initial={prefersReduced ? false : { pathLength: 0, opacity: 0.4 }}
+          animate={{ pathLength: 1, opacity: 1 }}
+          transition={{ duration: prefersReduced ? 0 : 0.55, ease: "easeOut" }}
         />
 
         {data.map((d, idx) => {
@@ -188,6 +196,7 @@ export function DepartmentBarChart({
 }: {
   stats: DepartmentStat[];
 }) {
+  const prefersReduced = useReducedMotion();
   const maxComplaints = Math.max(1, ...stats.map((s) => s.totalComplaints));
 
   return (
@@ -209,13 +218,17 @@ export function DepartmentBarChart({
               </span>
             </div>
             <div className="h-2.5 w-full bg-slate-100 rounded-sm overflow-hidden relative">
-              <div
+              <motion.div
                 className="h-full bg-slate-300 rounded-sm"
-                style={{ width: `${totalPct}%` }}
+                initial={prefersReduced ? false : { width: 0 }}
+                animate={{ width: `${totalPct}%` }}
+                transition={{ duration: prefersReduced ? 0 : 0.35, ease: "easeOut" }}
               />
-              <div
+              <motion.div
                 className="h-full bg-blue-700 rounded-sm absolute top-0 left-0"
-                style={{ width: `${recPct}%` }}
+                initial={prefersReduced ? false : { width: 0 }}
+                animate={{ width: `${recPct}%` }}
+                transition={{ duration: prefersReduced ? 0 : 0.42, ease: "easeOut" }}
               />
             </div>
           </div>
@@ -242,6 +255,7 @@ export function RecurrenceComparisonBar({
   baseline: number;
   postCount: number | null;
 }) {
+  const prefersReduced = useReducedMotion();
   const maxVal = Math.max(baseline, postCount ?? 0, 1);
   const baseWidth = Math.round((baseline / maxVal) * 100);
   const postWidth =
@@ -252,9 +266,11 @@ export function RecurrenceComparisonBar({
       <div className="flex items-center gap-2">
         <span className="w-16 text-slate-500">Baseline</span>
         <div className="flex-1 h-2 bg-slate-100 rounded-sm overflow-hidden">
-          <div
+          <motion.div
             className="h-full bg-slate-600"
-            style={{ width: `${baseWidth}%` }}
+            initial={prefersReduced ? false : { width: 0 }}
+            animate={{ width: `${baseWidth}%` }}
+            transition={{ duration: prefersReduced ? 0 : 0.32, ease: "easeOut" }}
           />
         </div>
         <span className="w-7 text-right text-slate-700">{baseline}</span>
@@ -263,9 +279,11 @@ export function RecurrenceComparisonBar({
         <span className="w-16 text-slate-500">Post-Fix</span>
         <div className="flex-1 h-2 bg-slate-100 rounded-sm overflow-hidden">
           {postCount !== null ? (
-            <div
+            <motion.div
               className="h-full bg-emerald-600"
-              style={{ width: `${postWidth}%` }}
+              initial={prefersReduced ? false : { width: 0 }}
+              animate={{ width: `${postWidth}%` }}
+              transition={{ duration: prefersReduced ? 0 : 0.4, ease: "easeOut" }}
             />
           ) : null}
         </div>

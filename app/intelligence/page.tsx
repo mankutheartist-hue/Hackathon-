@@ -1,25 +1,51 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, RefreshCw, Search, Sparkles } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import {
+  DataSourceBanner,
   EmptyState,
   ErrorState,
   LoadingSkeleton,
-  SyntheticDataBanner,
 } from "@/components/ui/DataStates";
+import { ToastBanner } from "@/components/ui/MotionPrimitives";
 import { SemanticStatus, riskTone } from "@/components/ui/RiskIndicator";
-import { gripFrontendService } from "@/services/api/grip-client";
+import type { ClusterDoc, ClusterStatus } from "@/schemas";
+import {
+  clusterRecordToDoc,
+  gripFrontendService,
+  gripLiveApi,
+} from "@/services/api/grip-client";
 import type { ClusterRecord, RiskLevel } from "@/types/frontend";
+
+interface DuplicatePairView {
+  grievanceIdA: string;
+  grievanceIdB: string;
+  department: string;
+  district: string;
+  category: string;
+  similarityScore: number;
+  signals: string[];
+}
 
 function IntelligenceContent() {
   const searchParams = useSearchParams();
   const initialClusterParam = searchParams.get("cluster");
 
-  const [clusters, setClusters] = useState<ClusterRecord[]>([]);
+  const { authStatus, permissions, dataMode, getIdToken } = useAuth();
+  const isLive = dataMode === "live" && authStatus === "active";
+  const canManageClusters = Boolean(isLive && permissions?.canManageClusters);
+
+  const [liveClusters, setLiveClusters] = useState<ClusterDoc[]>([]);
+  const [syntheticClusters, setSyntheticClusters] = useState<ClusterRecord[]>([]);
+  const [duplicatePairs, setDuplicatePairs] = useState<DuplicatePairView[]>([]);
+  const [detecting, setDetecting] = useState(false);
+  const [detectNotice, setDetectNotice] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,72 +56,159 @@ function IntelligenceContent() {
   const [selectedClusterId, setSelectedClusterId] = useState<string | null>(
     initialClusterParam
   );
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const loadClusters = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (!isLive) {
+        const items = await gripFrontendService.listClusters();
+        setSyntheticClusters(items);
+        setLiveClusters(items.map(clusterRecordToDoc));
+        setSelectedClusterId((prev) => prev ?? items[0]?.clusterId ?? null);
+        setLoading(false);
+        return;
+      }
+
+      const token = await getIdToken();
+      if (!token) {
+        setError("Missing authentication token.");
+        setLoading(false);
+        return;
+      }
+      const res = await gripLiveApi.listClusters(token, 100);
+      if (!res.ok || !res.data) {
+        setError(res.error ?? "Failed to load clusters from Firestore.");
+      } else {
+        setLiveClusters(res.data.clusters);
+        setSelectedClusterId(
+          (prev) => prev ?? res.data!.clusters[0]?.clusterId ?? null
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load clusters."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [getIdToken, isLive]);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const items = await gripFrontendService.listClusters();
-        if (active) {
-          setClusters(items);
-          setSelectedClusterId((prev) => prev ?? items[0]?.clusterId ?? null);
-          setLoading(false);
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Failed to load clusters."
-          );
-          setLoading(false);
-        }
+    const timer = setTimeout(() => {
+      void loadClusters();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadClusters]);
+
+  const handleRunDetection = async () => {
+    setDetecting(true);
+    setDetectNotice(null);
+    setError(null);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error("Authentication required.");
+      const res = await gripLiveApi.detectPatterns(token, {
+        persist: true,
+        linkGrievances: true,
+        minGroupSize: 2,
+      });
+      if (!res.ok || !res.data) {
+        setError(res.error ?? "Pattern detection failed.");
+      } else {
+        setDuplicatePairs(res.data.duplicatePairs);
+        setDetectNotice(
+          `Analyzed ${res.data.analyzedGrievances} live grievance(s): persisted ${res.data.persistedClusters.length} cluster(s), found ${res.data.duplicatePairs.length} near-duplicate pair(s), linked ${res.data.linkedGrievanceIds.length} grievance(s).`
+        );
+        await loadClusters();
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Pattern detection failed.");
+    } finally {
+      setDetecting(false);
     }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
+  };
+
+  const handleStatusChange = async (
+    clusterId: string,
+    nextStatus: ClusterStatus
+  ) => {
+    setUpdatingStatus(true);
+    setError(null);
+    setDetectNotice(null);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error("Authentication required.");
+      const res = await gripLiveApi.updateCluster(token, clusterId, {
+        status: nextStatus,
+      });
+      if (!res.ok || !res.data) {
+        setError(res.error ?? "Failed to update cluster status.");
+      } else {
+        setLiveClusters((prev) =>
+          prev.map((c) => (c.clusterId === clusterId ? res.data!.cluster : c))
+        );
+        setDetectNotice(
+          `Updated cluster ${clusterId} status to '${res.data.cluster.status}'.`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update cluster status."
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   const departments = useMemo(
-    () => Array.from(new Set(clusters.map((c) => c.departmentName))).sort(),
-    [clusters]
+    () => Array.from(new Set(liveClusters.map((c) => c.department))).sort(),
+    [liveClusters]
   );
 
   const districts = useMemo(
-    () => Array.from(new Set(clusters.flatMap((c) => c.affectedDistricts))).sort(),
-    [clusters]
+    () => Array.from(new Set(liveClusters.map((c) => c.district))).sort(),
+    [liveClusters]
   );
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return clusters.filter((c) => {
-      if (departmentFilter !== "all" && c.departmentName !== departmentFilter) {
+    return liveClusters.filter((c) => {
+      if (departmentFilter !== "all" && c.department !== departmentFilter) {
         return false;
       }
-      if (
-        districtFilter !== "all" &&
-        !c.affectedDistricts.includes(districtFilter)
-      ) {
+      if (districtFilter !== "all" && c.district !== districtFilter) {
         return false;
       }
       if (riskFilter !== "all" && c.riskLevel !== riskFilter) {
         return false;
       }
       if (q) {
-        const hay = `${c.clusterId} ${c.title} ${c.serviceCategory} ${c.issueCategory} ${c.affectedWards.join(" ")}`.toLowerCase();
+        const hay =
+          `${c.clusterId} ${c.title} ${c.category} ${c.department} ${c.district}`.toLowerCase();
         return hay.includes(q);
       }
       return true;
     });
-  }, [clusters, searchQuery, departmentFilter, districtFilter, riskFilter]);
+  }, [liveClusters, searchQuery, departmentFilter, districtFilter, riskFilter]);
 
   const activeCluster = useMemo(() => {
+    const targetId = selectedClusterId ?? initialClusterParam;
     return (
-      filtered.find((c) => c.clusterId === selectedClusterId) ??
+      filtered.find((c) => c.clusterId === targetId) ??
       filtered[0] ??
       null
     );
-  }, [filtered, selectedClusterId]);
+  }, [filtered, selectedClusterId, initialClusterParam]);
+
+  const activeSyntheticMeta = useMemo(() => {
+    if (isLive || !activeCluster) return null;
+    return (
+      syntheticClusters.find((c) => c.clusterId === activeCluster.clusterId) ??
+      null
+    );
+  }, [activeCluster, isLive, syntheticClusters]);
 
   const resetFilters = () => {
     setSearchQuery("");
@@ -107,11 +220,32 @@ function IntelligenceContent() {
   return (
     <AppShell
       pageTitle="Pattern Intelligence"
-      pageSubtitle="Detected recurring grievance clusters grouped by service failure pattern, geographic spread, reopen rate, and weighted recurrence risk score."
+      pageSubtitle="Detected recurring grievance clusters grouped by service failure pattern, district, reopen rate, and multi-signal duplicate similarity."
+      headerActions={
+        canManageClusters ? (
+          <button
+            type="button"
+            disabled={detecting}
+            onClick={() => void handleRunDetection()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md whitespace-nowrap"
+          >
+            {detecting ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
+            {detecting
+              ? "Detecting Patterns..."
+              : "Run Pattern & Duplicate Detection"}
+          </button>
+        ) : undefined
+      }
     >
-      <SyntheticDataBanner
-        scopeLabel={`${filtered.length} active pattern cluster(s) · Detection window: 28 Sep – 26 Nov 2026`}
+      <DataSourceBanner
+        scopeLabel={`${filtered.length} ${isLive ? "Live Firestore" : "synthetic"} pattern cluster(s)`}
       />
+
+      <ToastBanner message={detectNotice} onDismiss={() => setDetectNotice(null)} />
 
       {/* Filter Toolbar */}
       <section className="bg-white border border-slate-200 rounded-md p-4">
@@ -122,9 +256,9 @@ function IntelligenceContent() {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search cluster ID, pattern, or ward..."
+              placeholder="Search cluster ID, pattern, or district..."
               aria-label="Search clusters"
-              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-700/20 focus:border-blue-700"
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-md"
             />
           </div>
           <div className="lg:col-span-3">
@@ -184,15 +318,19 @@ function IntelligenceContent() {
       </section>
 
       {error ? (
-        <ErrorState message={error} />
+        <ErrorState message={error} onRetry={() => void loadClusters()} />
       ) : loading ? (
         <LoadingSkeleton rows={6} columns={6} />
       ) : filtered.length === 0 ? (
         <EmptyState
           title="No clusters match the selected criteria"
-          description="Adjust risk level, district, or department filters to inspect other recurring patterns."
-          actionLabel="Reset Filters"
-          onAction={resetFilters}
+          description={
+            liveClusters.length === 0 && isLive
+              ? "No pattern clusters saved in Firestore yet. Import or create grievances, then click 'Run Pattern & Duplicate Detection'."
+              : "Adjust risk level, district, or department filters to inspect other recurring patterns."
+          }
+          actionLabel={liveClusters.length > 0 ? "Reset Filters" : undefined}
+          onAction={liveClusters.length > 0 ? resetFilters : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -203,11 +341,11 @@ function IntelligenceContent() {
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
                     <th className="py-3 px-4">Cluster</th>
-                    <th className="py-3 px-3">Location</th>
-                    <th className="py-3 px-3 text-right">Complaints</th>
-                    <th className="py-3 px-3 text-right">Trend</th>
+                    <th className="py-3 px-3">District</th>
+                    <th className="py-3 px-3 text-right">Count</th>
+                    <th className="py-3 px-3 text-right">Growth</th>
                     <th className="py-3 px-3">Risk</th>
-                    <th className="py-3 px-4 text-right">Detected</th>
+                    <th className="py-3 px-4 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -230,11 +368,11 @@ function IntelligenceContent() {
                             {cluster.title}
                           </div>
                           <div className="text-xs text-slate-500 mt-0.5">
-                            {cluster.departmentName} · {cluster.serviceCategory}
+                            {cluster.department} · {cluster.category}
                           </div>
                         </td>
                         <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
-                          {cluster.affectedDistricts.join(", ")}
+                          {cluster.district}
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900">
                           {cluster.complaintCount}
@@ -247,7 +385,9 @@ function IntelligenceContent() {
                                 : "text-emerald-700"
                             }
                           >
-                            {cluster.growthRate > 0 ? `+${cluster.growthRate}%` : `${cluster.growthRate}%`}
+                            {cluster.growthRate > 0
+                              ? `+${cluster.growthRate}%`
+                              : `${cluster.growthRate}%`}
                           </span>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
@@ -256,8 +396,8 @@ function IntelligenceContent() {
                             tone={riskTone(cluster.riskLevel)}
                           />
                         </td>
-                        <td className="py-3 px-4 text-right font-mono text-xs text-slate-600 whitespace-nowrap tabular-nums">
-                          {cluster.firstDetectedAt}
+                        <td className="py-3 px-4 text-right font-mono text-xs text-slate-600 whitespace-nowrap">
+                          {cluster.status}
                         </td>
                       </tr>
                     );
@@ -276,22 +416,21 @@ function IntelligenceContent() {
                     {activeCluster.clusterId}
                   </span>
                   <span className="font-mono tabular-nums">
-                    Detected {activeCluster.firstDetectedAt} · Last{" "}
-                    {activeCluster.lastDetectedAt}
+                    Updated {activeCluster.updatedAt.slice(0, 10)}
                   </span>
                 </div>
                 <h2 className="mt-1.5 text-base font-semibold text-slate-900">
                   {activeCluster.title}
                 </h2>
                 <p className="mt-1 text-xs text-slate-600">
-                  {activeCluster.departmentName} · {activeCluster.serviceCategory} ·{" "}
-                  {activeCluster.issueCategory}
+                  {activeCluster.department} · {activeCluster.category} ·{" "}
+                  {activeCluster.district}
                 </p>
               </div>
 
               <div className="grid grid-cols-3 gap-3 text-center bg-slate-50 border border-slate-200 rounded-md p-3">
                 <div>
-                  <div className="text-[11px] text-slate-500">Related Count</div>
+                  <div className="text-[11px] text-slate-500">Complaints</div>
                   <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-slate-900">
                     {activeCluster.complaintCount}
                   </div>
@@ -303,49 +442,63 @@ function IntelligenceContent() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500">Reopen Rate</div>
+                  <div className="text-[11px] text-slate-500">Risk Score</div>
                   <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-slate-900">
-                    {Math.round(activeCluster.reopenRate * 100)}%
+                    {activeCluster.riskScore}
                   </div>
                 </div>
               </div>
 
-              <div>
-                <div className="text-xs font-medium text-slate-700 mb-2">
-                  Affected Locations & Wards
-                </div>
-                <div className="text-sm text-slate-800">
-                  {activeCluster.affectedDistricts.join(", ")} —{" "}
-                  <span className="text-slate-600">
-                    {activeCluster.affectedWards.join(", ")}
+              {canManageClusters ? (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-700">
+                    Cluster Lifecycle Status:
                   </span>
+                  <select
+                    disabled={updatingStatus}
+                    value={activeCluster.status}
+                    onChange={(e) =>
+                      void handleStatusChange(
+                        activeCluster.clusterId,
+                        e.target.value as ClusterStatus
+                      )
+                    }
+                    className="px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                  >
+                    <option value="active">active</option>
+                    <option value="under_investigation">under_investigation</option>
+                    <option value="mitigating">mitigating</option>
+                    <option value="resolved">resolved</option>
+                  </select>
                 </div>
-              </div>
+              ) : null}
 
-              <div>
-                <div className="text-xs font-medium text-slate-700 mb-2">
-                  Weekly Recurrence Trajectory (Nov 2026)
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {activeCluster.weeklyCounts.map((w) => (
-                    <div
-                      key={w.week}
-                      className="border border-slate-200 rounded-md p-2 text-center"
-                    >
-                      <div className="text-[11px] text-slate-500">{w.week}</div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-900">
-                        {w.count}
+              {activeSyntheticMeta ? (
+                <div>
+                  <div className="text-xs font-medium text-slate-700 mb-2">
+                    Weekly Recurrence Trajectory
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {activeSyntheticMeta.weeklyCounts.map((w) => (
+                      <div
+                        key={w.week}
+                        className="border border-slate-200 rounded-md p-2 text-center"
+                      >
+                        <div className="text-[11px] text-slate-500">{w.week}</div>
+                        <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-900">
+                          {w.count}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
               <div>
                 <div className="text-xs font-medium text-slate-700 mb-1.5">
-                  Sample Linked Grievance IDs
+                  Linked Grievance IDs ({activeCluster.grievanceIds.length})
                 </div>
-                <div className="text-xs font-mono text-slate-700 leading-relaxed">
+                <div className="text-xs font-mono text-slate-700 leading-relaxed break-all">
                   {activeCluster.grievanceIds.join("  ·  ")}
                 </div>
               </div>
@@ -369,6 +522,44 @@ function IntelligenceContent() {
           ) : null}
         </div>
       )}
+
+      {/* Multi-Signal Near-Duplicate Pairs Panel (from live detection run) */}
+      {duplicatePairs.length > 0 ? (
+        <section className="bg-white border border-slate-200 rounded-md p-5 space-y-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Detected Near-Duplicate Grievance Pairs ({duplicatePairs.length})
+            </h2>
+            <p className="text-xs text-slate-500">
+              Multi-signal pairing across department, geography, category, ward, temporal proximity, and multilingual token overlap.
+            </p>
+          </div>
+          <div className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+            {duplicatePairs.slice(0, 12).map((p, idx) => (
+              <div
+                key={`${p.grievanceIdA}-${p.grievanceIdB}-${idx}`}
+                className="p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <span className="font-mono font-medium text-blue-700">
+                    {p.grievanceIdA}
+                  </span>{" "}
+                  ↔{" "}
+                  <span className="font-mono font-medium text-blue-700">
+                    {p.grievanceIdB}
+                  </span>
+                  <div className="text-slate-600 mt-0.5">
+                    {p.district} · {p.department} · {p.signals.join(" · ")}
+                  </div>
+                </div>
+                <span className="font-mono font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                  {Math.round(p.similarityScore * 100)}% Match
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </AppShell>
   );
 }

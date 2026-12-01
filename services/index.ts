@@ -1,3 +1,10 @@
 export * from "./health.service";
 export * from "./auth-me.service";
-
+export * from "./users.service";
+export * from "./grievances.service";
+export * from "./imports.service";
+export * from "./intelligence.service";
+export * from "./geographic.service";
+export * from "./root-causes.service";
+export * from "./interventions.service";
+export * from "./assistant.service";

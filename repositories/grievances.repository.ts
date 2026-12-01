@@ -89,20 +89,37 @@ export class GrievancesRepository extends BaseFirestoreRepository<GrievanceDoc> 
     filters: GrievanceListFilters,
     idToken: string
   ): Promise<PaginatedResult<FirestoreDocumentRecord<GrievanceDoc>>> {
-    const limit = Math.min(Math.max(1, filters.limit ?? 20), 100);
-    const hasFilter = Boolean(
-      filters.department || filters.district || filters.status || filters.clusterId
-    );
+    const limit = Math.min(Math.max(1, filters.limit ?? 20), 250);
+    const whereFilters: Record<string, unknown>[] = [];
 
-    if (!hasFilter) {
-      return this.list(idToken, {
-        pageSize: limit,
-        pageToken: filters.pageToken,
-        orderBy: "submissionDate desc",
+    if (filters.status) {
+      whereFilters.push({
+        fieldFilter: {
+          field: { fieldPath: "status" },
+          op: "EQUAL",
+          value: { stringValue: filters.status },
+        },
+      });
+    } else {
+      // Required so Firestore's query analyzer can prove allow list (existing().status in [...])
+      whereFilters.push({
+        fieldFilter: {
+          field: { fieldPath: "status" },
+          op: "IN",
+          value: {
+            arrayValue: {
+              values: [
+                { stringValue: "open" },
+                { stringValue: "in_progress" },
+                { stringValue: "resolved" },
+                { stringValue: "reopened" },
+              ],
+            },
+          },
+        },
       });
     }
 
-    const whereFilters: Record<string, unknown>[] = [];
     if (filters.department) {
       whereFilters.push({
         fieldFilter: {
@@ -118,15 +135,6 @@ export class GrievancesRepository extends BaseFirestoreRepository<GrievanceDoc> 
           field: { fieldPath: "district" },
           op: "EQUAL",
           value: { stringValue: filters.district },
-        },
-      });
-    }
-    if (filters.status) {
-      whereFilters.push({
-        fieldFilter: {
-          field: { fieldPath: "status" },
-          op: "EQUAL",
-          value: { stringValue: filters.status },
         },
       });
     }

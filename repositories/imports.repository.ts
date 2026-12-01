@@ -6,8 +6,13 @@ import {
   type ImportJobDoc,
   type ImportJobStatus,
 } from "@/schemas";
-import type { FirestoreDocumentRecord } from "@/types";
+import type { FirestoreDocumentRecord, PaginatedResult } from "@/types";
 import { BaseFirestoreRepository } from "./base.repository";
+
+export interface ImportListFilters {
+  status?: ImportJobStatus;
+  limit?: number;
+}
 
 const ImportCreateInputSchema = ImportJobDocSchema.omit({
   createdAt: true,
@@ -154,5 +159,47 @@ export class ImportsRepository extends BaseFirestoreRepository<ImportJobDoc> {
     }
 
     return this.update(importId, parsed.data, idToken);
+  }
+
+  async listFiltered(
+    filters: ImportListFilters,
+    idToken: string
+  ): Promise<PaginatedResult<FirestoreDocumentRecord<ImportJobDoc>>> {
+    const limit = Math.min(Math.max(1, filters.limit ?? 30), 100);
+    const statusFilter = filters.status
+      ? {
+          fieldFilter: {
+            field: { fieldPath: "status" },
+            op: "EQUAL",
+            value: { stringValue: filters.status },
+          },
+        }
+      : {
+          fieldFilter: {
+            field: { fieldPath: "status" },
+            op: "IN",
+            value: {
+              arrayValue: {
+                values: [
+                  { stringValue: "previewed" },
+                  { stringValue: "commit_reported" },
+                  { stringValue: "partial_failure_reported" },
+                  { stringValue: "failed" },
+                ],
+              },
+            },
+          },
+        };
+
+    const rows = await this.client.runQuery<Record<string, unknown>>(
+      {
+        from: [{ collectionId: this.collectionPath }],
+        where: statusFilter,
+        limit,
+      },
+      idToken
+    );
+
+    return { items: rows.map((r) => this.parseRecord(r)) };
   }
 }

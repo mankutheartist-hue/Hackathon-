@@ -55,18 +55,27 @@ describe("Proposed Firestore Security Rules Structural & Policy Spec", () => {
     expect(rulesText).toContain("incoming().timestamp == request.time");
   });
 
-  it("enforces isValidActiveOfficer on BOTH intervention creation and reassignment", () => {
+  it("enforces intervention referential integrity (approved report, matching cluster, non-resolved cluster, matching department, active officer)", () => {
     expect(rulesText).toContain("function isValidActiveOfficer(officerUid)");
     expect(rulesText).toContain("get(/databases/$(database)/documents/users/$(officerUid)).data.role == 'officer'");
     expect(rulesText).toContain("get(/databases/$(database)/documents/users/$(officerUid)).data.status == 'active'");
     expect(rulesText).toContain("isValidActiveOfficer(incoming().assignedOfficer)");
     expect(rulesText).toContain("(incoming().assignedOfficer == existing().assignedOfficer || isValidActiveOfficer(incoming().assignedOfficer))");
+    expect(rulesText).toContain("get(/databases/$(database)/documents/clusters/$(incoming().clusterId)).data.status != 'resolved'");
+    expect(rulesText).toContain("get(/databases/$(database)/documents/clusters/$(incoming().clusterId)).data.department == incoming().department");
+    expect(rulesText).toContain("get(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId)).data.clusterId == incoming().clusterId");
+    expect(rulesText).toContain("get(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId)).data.validationStatus == 'approved'");
   });
 
-  it("separates officer completion from evidence-backed intervention effectiveness verification", () => {
-    expect(rulesText).toContain("incoming().measurementSource == 'deterministic_grievance_query'");
+  it("separates officer completion from caller_reported effectiveness review requiring strict recurrence decrease and valid grievance evidence", () => {
+    expect(rulesText).not.toContain("deterministic_grievance_query");
+    expect(rulesText).toContain("incoming().measurementSource == 'caller_reported'");
+    expect(rulesText).toContain("existing().baselineRecurrence > 0");
+    expect(rulesText).toContain("incoming().postInterventionRecurrence < existing().baselineRecurrence");
     expect(rulesText).toContain("incoming().verificationWindowDays >= 7");
     expect(rulesText).toContain("incoming().verificationEvidenceIds.size() >= 1");
+    expect(rulesText).toContain("exists(/databases/$(database)/documents/grievances/$(incoming().verificationEvidenceIds[0]))");
+    expect(rulesText).toContain("get(/databases/$(database)/documents/grievances/$(incoming().verificationEvidenceIds[0])).data.clusterId == existing().clusterId");
     expect(rulesText).toContain("incoming().effectivenessVerifiedBy == request.auth.uid");
     expect(rulesText).toContain("incoming().effectivenessVerifiedAt == request.time");
     expect(rulesText).toContain("(existing().assignedOfficer != request.auth.uid || isAdmin())");
@@ -74,17 +83,24 @@ describe("Proposed Firestore Security Rules Structural & Policy Spec", () => {
     expect(rulesText).toContain("affectedKeys().hasOnly(['status', 'completedBy', 'completedAt', 'updatedAt'])");
   });
 
-  it("enforces honest caller_reported import job statuses and sampleGrievanceId verification", () => {
+  it("enforces honest caller_reported import job statuses, errors[0] bounds, and sampleGrievanceId verification", () => {
     expect(rulesText).toContain("data.status in ['previewed', 'commit_reported', 'partial_failure_reported', 'failed']");
     expect(rulesText).toContain("data.verificationMode == 'caller_reported'");
     expect(rulesText).toContain("incoming().sampleGrievanceId == null");
     expect(rulesText).toContain("exists(/databases/$(database)/documents/grievances/$(incoming().sampleGrievanceId))");
+    expect(rulesText).toContain("data.errors[0].size() >= 1");
+    expect(rulesText).toContain("data.supportingEvidence[0].size() >= 3");
   });
 
-  it("enforces query-level isolation for users, officers on interventions, and rootCauseReports", () => {
+  it("enforces strict list query authorization across all 7 collections without weakening rules", () => {
     expect(rulesText).toContain("allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());");
     expect(rulesText).toContain("allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());");
+    expect(rulesText).toContain("allow list: if isStaffReader() && existing().status in ['open', 'in_progress', 'resolved', 'reopened'];");
+    expect(rulesText).toContain("allow list: if isStaffReader() && existing().status in ['active', 'under_investigation', 'mitigating', 'resolved'];");
+    expect(rulesText).toContain("allow list: if isStaffReader() && existing().validationStatus in ['pending_review', 'approved', 'needs_investigation', 'rejected'];");
     expect(rulesText).toContain("(isOfficer() && existing().assignedOfficer == request.auth.uid)");
+    expect(rulesText).toContain("allow list: if isAnalystOrAdmin() && existing().status in ['previewed', 'commit_reported', 'partial_failure_reported', 'failed'];");
+    expect(rulesText).toContain("allow list: if isAdmin() && existing().resourceType in ['user', 'grievance', 'cluster', 'rootCauseReport', 'intervention', 'importJob'];");
     expect(rulesText).toContain("(existing().validationStatus != 'approved' || isAdmin())");
     expect(rulesText).toContain("(incoming().validationStatus != 'approved' || existing().createdBy != request.auth.uid || isAdmin())");
   });
@@ -164,5 +180,50 @@ describe("Proposed Firestore Security Rules Structural & Policy Spec", () => {
     expect(IMPORT_JOB_STATUS_TRANSITIONS.commit_reported).toEqual(["commit_reported"]);
     expect(INTERVENTION_STATUS_TRANSITIONS.proposed).not.toContain("verified_effective");
     expect(INTERVENTION_STATUS_TRANSITIONS.verified_effective).toEqual(["verified_effective"]);
+  });
+
+  it("documents and enforces static query-constraint alignment across all 7 collections", () => {
+    // Firestore Security Rules evaluate queries statically rather than filtering documents.
+    // Every collection list rule must bind at least one concrete field equality/IN constraint for non-admin callers.
+    const requiredListRules: Array<{ collection: string; pattern: RegExp }> = [
+      {
+        collection: "users",
+        pattern: /match \/users\/\{uid\}[\s\S]*allow list: if isSignedIn\(\) && \(existing\(\)\.uid == request\.auth\.uid \|\| isAdmin\(\)\);/,
+      },
+      {
+        collection: "grievances",
+        pattern: /match \/grievances\/\{grievanceId\}[\s\S]*allow list: if isStaffReader\(\) && existing\(\)\.status in \['open', 'in_progress', 'resolved', 'reopened'\];/,
+      },
+      {
+        collection: "clusters",
+        pattern: /match \/clusters\/\{clusterId\}[\s\S]*allow list: if isStaffReader\(\) && existing\(\)\.status in \['active', 'under_investigation', 'mitigating', 'resolved'\];/,
+      },
+      {
+        collection: "rootCauseReports",
+        pattern: /match \/rootCauseReports\/\{reportId\}[\s\S]*allow list: if isStaffReader\(\) && existing\(\)\.validationStatus in \['pending_review', 'approved', 'needs_investigation', 'rejected'\];/,
+      },
+      {
+        collection: "interventions",
+        pattern: /match \/interventions\/\{interventionId\}[\s\S]*allow list: if \(\s*\(isAnalystOrAdmin\(\) \|\| isViewer\(\)\)\s*&& existing\(\)\.status in \['proposed', 'approved', 'in_progress', 'completed', 'verified_effective'\]\s*\) \|\| \(\s*isOfficer\(\) && existing\(\)\.assignedOfficer == request\.auth\.uid\s*\);/,
+      },
+      {
+        collection: "importJobs",
+        pattern: /match \/importJobs\/\{importId\}[\s\S]*allow list: if isAnalystOrAdmin\(\) && existing\(\)\.status in \['previewed', 'commit_reported', 'partial_failure_reported', 'failed'\];/,
+      },
+      {
+        collection: "auditLogs",
+        pattern: /match \/auditLogs\/\{logId\}[\s\S]*allow list: if isAdmin\(\) && existing\(\)\.resourceType in \['user', 'grievance', 'cluster', 'rootCauseReport', 'intervention', 'importJob'\];/,
+      },
+    ];
+
+    for (const rule of requiredListRules) {
+      expect(rulesText, `Missing or mismatched list rule for ${rule.collection}`).toMatch(rule.pattern);
+    }
+
+    // Verify no wildcard collectionGroup reads or broad unfiltered collection scans exist
+    expect(rulesText).not.toContain("allow list: if isStaffReader();");
+    expect(rulesText).not.toContain("allow list: if isAnalystOrAdmin();");
+    expect(rulesText).not.toContain("allow list: if isSignedIn();");
+    expect(rulesText).not.toContain("allow read: if");
   });
 });

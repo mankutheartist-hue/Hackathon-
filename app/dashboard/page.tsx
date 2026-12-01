@@ -1,72 +1,173 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import {
-  ErrorState,
-  LoadingSkeleton,
-  SyntheticDataBanner,
-} from "@/components/ui/DataStates";
-import { MetricBlock } from "@/components/ui/MetricBlock";
-import { SemanticStatus, riskTone } from "@/components/ui/RiskIndicator";
+import { useAuth } from "@/components/auth/AuthProvider";
 import {
   ComplaintTrendChart,
   DepartmentBarChart,
 } from "@/components/charts/AnalyticsCharts";
-import { gripFrontendService } from "@/services/api/grip-client";
+import { AppShell } from "@/components/layout/AppShell";
+import {
+  DataSourceBanner,
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+} from "@/components/ui/DataStates";
+import { MetricBlock } from "@/components/ui/MetricBlock";
+import { SemanticStatus, riskTone } from "@/components/ui/RiskIndicator";
+import {
+  computeLiveDashboardMetrics,
+  gripFrontendService,
+  gripLiveApi,
+} from "@/services/api/grip-client";
 import type { DashboardSummaryData } from "@/types/frontend";
 
 type RangeOption = "30d" | "90d" | "all";
 
+interface LiveDashboardView {
+  mode: "live";
+  dateRangeLabel: string;
+  totalGrievances: number;
+  recurringGrievances: number;
+  recurrenceSharePercent: number;
+  highRiskClusters: number;
+  pendingInterventions: number;
+  departmentStats: DashboardSummaryData["departmentStats"];
+  trends: DashboardSummaryData["trends"];
+  topDistricts: Array<{
+    district: string;
+    dominantDepartment: string;
+    recurringComplaints: number;
+    totalComplaints: number;
+    recurrenceRate: number;
+    highRiskClusters: number;
+  }>;
+  recentClusters: Array<{
+    clusterId: string;
+    title: string;
+    departmentName: string;
+    districtLabel: string;
+    complaintCount: number;
+    riskLevel: "critical" | "high" | "medium" | "low";
+    riskScore: number;
+  }>;
+}
+
+type DashboardView =
+  | ({ mode: "synthetic" } & DashboardSummaryData)
+  | LiveDashboardView;
+
 export default function DashboardPage() {
+  const { authStatus, dataMode, getIdToken } = useAuth();
+  const isLive = dataMode === "live" && authStatus === "active";
+
   const [range, setRange] = useState<RangeOption>("90d");
-  const [data, setData] = useState<DashboardSummaryData | null>(null);
+  const [data, setData] = useState<DashboardView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const summary = await gripFrontendService.getDashboardSummary(range);
-        if (active) {
-          setData(summary);
-          setError(null);
-          setLoading(false);
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load dashboard summary."
-          );
-          setLoading(false);
-        }
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [range]);
-
-  const handleRetry = () => {
+  const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
-    void gripFrontendService
-      .getDashboardSummary(range)
-      .then((res) => {
-        setData(res);
+    try {
+      if (!isLive) {
+        const summary = await gripFrontendService.getDashboardSummary(range);
+        setData({ mode: "synthetic", ...summary });
         setLoading(false);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : "Retry failed.");
+        return;
+      }
+
+      const idToken = await getIdToken();
+      if (!idToken) {
+        setError("Missing authentication token for Live Firestore access.");
         setLoading(false);
+        return;
+      }
+
+      const [gRes, cRes, iRes] = await Promise.all([
+        gripLiveApi.listGrievances(idToken, { limit: 250 }),
+        gripLiveApi.listClusters(idToken, 100),
+        gripLiveApi.listInterventions(idToken),
+      ]);
+
+      if (!gRes.ok) throw new Error(gRes.error ?? "Failed to load grievances.");
+      if (!cRes.ok) throw new Error(cRes.error ?? "Failed to load clusters.");
+      if (!iRes.ok) throw new Error(iRes.error ?? "Failed to load interventions.");
+
+      const nowMs = Date.now();
+      const days = range === "30d" ? 30 : range === "90d" ? 90 : 3650;
+      const cutoff = nowMs - days * 24 * 60 * 60 * 1000;
+      const allGrievances = gRes.data?.grievances ?? [];
+      const windowGrievances =
+        range === "all"
+          ? allGrievances
+          : allGrievances.filter((g) => {
+              const t = Date.parse(g.submissionDate);
+              return !Number.isFinite(t) || t >= cutoff;
+            });
+
+      const computed = computeLiveDashboardMetrics(
+        windowGrievances,
+        cRes.data?.clusters ?? [],
+        iRes.data?.interventions ?? []
+      );
+
+      setData({
+        mode: "live",
+        dateRangeLabel:
+          range === "30d"
+            ? "Last 30 Days"
+            : range === "90d"
+              ? "Last 90 Days"
+              : "All Recorded Dates",
+        totalGrievances: computed.totalGrievances,
+        recurringGrievances: computed.recurringGrievances,
+        recurrenceSharePercent: computed.recurrenceSharePercent,
+        highRiskClusters: computed.highRiskClusters,
+        pendingInterventions: computed.pendingInterventions,
+        departmentStats: computed.departmentStats,
+        trends: computed.trends,
+        topDistricts: computed.topDistricts,
+        recentClusters: computed.recentClusters.map((c) => ({
+          clusterId: c.clusterId,
+          title: c.title,
+          departmentName: c.department,
+          districtLabel: c.district,
+          complaintCount: c.complaintCount,
+          riskLevel: c.riskLevel,
+          riskScore: c.riskScore,
+        })),
       });
-  };
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load dashboard summary."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [getIdToken, isLive, range]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadDashboard();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadDashboard]);
+
+  const clustersList =
+    data?.mode === "synthetic"
+      ? data.recentClusters.map((c) => ({
+          clusterId: c.clusterId,
+          title: c.title,
+          departmentName: c.departmentName,
+          districtLabel: c.affectedDistricts.join(", "),
+          complaintCount: c.complaintCount,
+          riskLevel: c.riskLevel,
+          riskScore: c.riskScore,
+        }))
+      : (data?.recentClusters ?? []);
 
   return (
     <AppShell
@@ -82,7 +183,7 @@ export default function DashboardPage() {
             [
               { id: "30d", label: "30 Days" },
               { id: "90d", label: "90 Days" },
-              { id: "all", label: "5 Months" },
+              { id: "all", label: isLive ? "All Time" : "5 Months" },
             ] as const
           ).map((opt) => (
             <button
@@ -101,12 +202,16 @@ export default function DashboardPage() {
         </div>
       }
     >
-      <SyntheticDataBanner
-        scopeLabel={`Window: ${data?.dateRangeLabel ?? "01 Sep 2026 – 30 Nov 2026"} · 24 Sample Records & 6 Clusters`}
+      <DataSourceBanner
+        scopeLabel={
+          isLive
+            ? `Window: ${data?.dateRangeLabel ?? "Live"} · ${data?.totalGrievances ?? 0} Grievance(s) & ${clustersList.length} Cluster(s)`
+            : `Window: ${data?.dateRangeLabel ?? "01 Sep 2026 – 30 Nov 2026"} · 24 Sample Records & 6 Clusters`
+        }
       />
 
       {error ? (
-        <ErrorState message={error} onRetry={handleRetry} />
+        <ErrorState message={error} onRetry={() => void loadDashboard()} />
       ) : loading || !data ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -122,6 +227,11 @@ export default function DashboardPage() {
           </div>
           <LoadingSkeleton rows={5} columns={5} />
         </div>
+      ) : isLive && data.totalGrievances === 0 && clustersList.length === 0 ? (
+        <EmptyState
+          title="No Live Firestore Grievances Yet"
+          description="Your Live Firestore database currently has 0 grievances in this window. Create a grievance or import CSV records in Grievance Explorer to begin intelligence analysis."
+        />
       ) : (
         <>
           {/* 4 KPI Strip */}
@@ -130,31 +240,31 @@ export default function DashboardPage() {
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
           >
             <MetricBlock
-              label="Total Grievances (Sample)"
+              label={isLive ? "Total Grievances (Live)" : "Total Grievances (Sample)"}
               value={data.totalGrievances}
-              dateRange="01 Nov 2026 – 30 Nov 2026"
-              footnote="8 MP districts"
+              dateRange={data.dateRangeLabel}
+              footnote={`${data.topDistricts.length} active district(s)`}
               tone="neutral"
             />
             <MetricBlock
               label="Recurring Grievances"
               value={data.recurringGrievances}
-              dateRange="01 Nov 2026 – 30 Nov 2026"
-              footnote={`${data.recurrenceSharePercent}% of sample`}
+              dateRange={data.dateRangeLabel}
+              footnote={`${data.recurrenceSharePercent}% recurrence share`}
               tone="warning"
             />
             <MetricBlock
               label="High-Risk Clusters"
               value={data.highRiskClusters}
-              dateRange="Active as of 30 Nov 2026"
+              dateRange="Active clusters"
               footnote="Critical & High risk"
               tone="critical"
             />
             <MetricBlock
               label="Pending Interventions"
               value={data.pendingInterventions}
-              dateRange="Cycle Q4 2026"
-              footnote="Proposed / In Progress"
+              dateRange="Active pipeline"
+              footnote="Proposed / Approved / In Progress"
               tone="info"
             />
           </section>
@@ -168,7 +278,8 @@ export default function DashboardPage() {
                     Complaint Trends Over Time
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Synthetic reporting period: {data.dateRangeLabel}
+                    {isLive ? "Live Firestore reporting window: " : "Synthetic reporting period: "}
+                    {data.dateRangeLabel}
                   </p>
                 </div>
                 <Link
@@ -179,10 +290,16 @@ export default function DashboardPage() {
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
-              <ComplaintTrendChart
-                data={data.trends}
-                dateRangeLabel={data.dateRangeLabel}
-              />
+              {data.trends.length > 0 ? (
+                <ComplaintTrendChart
+                  data={data.trends}
+                  dateRangeLabel={data.dateRangeLabel}
+                />
+              ) : (
+                <p className="text-sm text-slate-500 py-8 text-center">
+                  No dated grievance trend points in selected window.
+                </p>
+              )}
             </div>
 
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5">
@@ -192,17 +309,22 @@ export default function DashboardPage() {
                     Department-Wise Concentration
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Recurring vs total grievances (01 Nov – 30 Nov 2026)
+                    Recurring vs total grievances ({data.dateRangeLabel})
                   </p>
                 </div>
               </div>
-              <DepartmentBarChart stats={data.departmentStats} />
+              {data.departmentStats.length > 0 ? (
+                <DepartmentBarChart stats={data.departmentStats} />
+              ) : (
+                <p className="text-sm text-slate-500 py-8 text-center">
+                  No department concentration data yet.
+                </p>
+              )}
             </div>
           </section>
 
           {/* Bottom Tables Row */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Most Affected Districts */}
             <div className="lg:col-span-5 bg-white border border-slate-200 rounded-md overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
                 <div>
@@ -261,7 +383,6 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Recently Detected Recurring Patterns */}
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
                 <div>
@@ -269,7 +390,7 @@ export default function DashboardPage() {
                     Recently Detected Recurring Patterns
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Ranked by composite recurrence risk score (Sep – Nov 2026)
+                    Ranked by composite recurrence risk score
                   </p>
                 </div>
                 <Link
@@ -292,7 +413,7 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.recentClusters.map((cluster) => (
+                    {clustersList.map((cluster) => (
                       <tr
                         key={cluster.clusterId}
                         className="hover:bg-slate-50/80 transition-colors"
@@ -310,7 +431,7 @@ export default function DashboardPage() {
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-xs text-slate-700 whitespace-nowrap">
-                          {cluster.affectedDistricts.join(", ")}
+                          {cluster.districtLabel}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-800">
                           {cluster.complaintCount}

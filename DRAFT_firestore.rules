@@ -169,11 +169,11 @@ service cloud.firestore {
         && data.fiveWhys is list && data.fiveWhys.size() >= 1 && data.fiveWhys.size() <= 5
         && data.fiveWhys[0] is string && data.fiveWhys[0].size() >= 3 && data.fiveWhys[0].size() <= 500
         && data.supportingEvidence is list && data.supportingEvidence.size() <= 20
-        && (data.supportingEvidence.size() == 0 || (data.supportingEvidence[0] is string && data.supportingEvidence[0].size() <= 500))
+        && (data.supportingEvidence.size() == 0 || (data.supportingEvidence[0] is string && data.supportingEvidence[0].size() >= 3 && data.supportingEvidence[0].size() <= 500))
         && data.contradictoryEvidence is list && data.contradictoryEvidence.size() <= 20
-        && (data.contradictoryEvidence.size() == 0 || (data.contradictoryEvidence[0] is string && data.contradictoryEvidence[0].size() <= 500))
+        && (data.contradictoryEvidence.size() == 0 || (data.contradictoryEvidence[0] is string && data.contradictoryEvidence[0].size() >= 3 && data.contradictoryEvidence[0].size() <= 500))
         && data.missingInformation is list && data.missingInformation.size() <= 20
-        && (data.missingInformation.size() == 0 || (data.missingInformation[0] is string && data.missingInformation[0].size() <= 500))
+        && (data.missingInformation.size() == 0 || (data.missingInformation[0] is string && data.missingInformation[0].size() >= 3 && data.missingInformation[0].size() <= 500))
         && (data.confidence is float || data.confidence is int) && data.confidence >= 0 && data.confidence <= 1
         && data.validationStatus in ['pending_review', 'approved', 'needs_investigation', 'rejected']
         && isValidId(data.createdBy)
@@ -224,7 +224,7 @@ service cloud.firestore {
         && (data.completedBy == null || isValidId(data.completedBy))
         && (data.completedAt == null || data.completedAt is timestamp)
         && (data.postInterventionRecurrence == null || (data.postInterventionRecurrence is int && data.postInterventionRecurrence >= 0 && data.postInterventionRecurrence <= 100000))
-        && data.measurementSource in ['unmeasured', 'deterministic_grievance_query']
+        && data.measurementSource in ['unmeasured', 'caller_reported']
         && (data.verificationWindowDays == null || (data.verificationWindowDays is int && data.verificationWindowDays >= 7 && data.verificationWindowDays <= 365))
         && data.verificationEvidenceIds is list && data.verificationEvidenceIds.size() <= 50
         && (data.verificationEvidenceIds.size() == 0 || isValidId(data.verificationEvidenceIds[0]))
@@ -264,7 +264,7 @@ service cloud.firestore {
         && data.verificationMode == 'caller_reported'
         && (data.sampleGrievanceId == null || isValidId(data.sampleGrievanceId))
         && data.errors is list && data.errors.size() <= 100
-        && (data.errors.size() == 0 || (data.errors[0] is string && data.errors[0].size() <= 500))
+        && (data.errors.size() == 0 || (data.errors[0] is string && data.errors[0].size() >= 1 && data.errors[0].size() <= 500))
         && isValidId(data.createdBy)
         && data.createdAt is timestamp;
     }
@@ -543,7 +543,11 @@ service cloud.firestore {
         && isValidIntervention(incoming(), interventionId)
         && isAnalystOrAdmin()
         && exists(/databases/$(database)/documents/clusters/$(incoming().clusterId))
+        && get(/databases/$(database)/documents/clusters/$(incoming().clusterId)).data.status != 'resolved'
+        && get(/databases/$(database)/documents/clusters/$(incoming().clusterId)).data.department == incoming().department
         && exists(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId))
+        && get(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId)).data.clusterId == incoming().clusterId
+        && get(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId)).data.validationStatus == 'approved'
         && isValidActiveOfficer(incoming().assignedOfficer)
         && incoming().status == 'proposed'
         && incoming().completedBy == null
@@ -617,21 +621,26 @@ service cloud.firestore {
               'status', 'completedBy', 'completedAt', 'updatedAt'
             ])
           ) || (
-            // Analyst/Admin path C: independent evidence-backed verification (completed -> verified_effective)
+            // Analyst/Admin path C: independent effectiveness review (completed -> verified_effective)
+            // Under Starter Tier (no trusted server measurement), measurementSource stays 'caller_reported'.
+            // Rules verify evidence[0] exists in /grievances and belongs to the cluster; indices 1..N-1 cannot be looped in Rules.
             isAnalystOrAdmin()
             && existing().status == 'completed'
             && incoming().status == 'verified_effective'
             && (existing().assignedOfficer != request.auth.uid || isAdmin())
             && incoming().completedBy == existing().completedBy
             && incoming().completedAt == existing().completedAt
-            && incoming().measurementSource == 'deterministic_grievance_query'
+            && incoming().measurementSource == 'caller_reported'
+            && existing().baselineRecurrence > 0
             && incoming().postInterventionRecurrence != null
-            && incoming().postInterventionRecurrence <= existing().baselineRecurrence
+            && incoming().postInterventionRecurrence < existing().baselineRecurrence
             && incoming().verificationWindowDays is int
             && incoming().verificationWindowDays >= 7
             && incoming().verificationWindowDays <= 365
             && incoming().verificationEvidenceIds.size() >= 1
             && isValidId(incoming().verificationEvidenceIds[0])
+            && exists(/databases/$(database)/documents/grievances/$(incoming().verificationEvidenceIds[0]))
+            && get(/databases/$(database)/documents/grievances/$(incoming().verificationEvidenceIds[0])).data.clusterId == existing().clusterId
             && incoming().effectivenessSummary is string
             && incoming().effectivenessSummary.size() >= 10
             && incoming().effectivenessSummary.size() <= 1000

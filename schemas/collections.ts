@@ -112,9 +112,11 @@ export const InterventionStatusSchema = z.enum([
   "verified_effective",
 ]);
 
+// Under Starter Tier (no trusted server-side measurement engine), post-intervention verification
+// metrics remain caller_reported rather than claiming cryptographic query verification.
 export const InterventionMeasurementSourceSchema = z.enum([
   "unmeasured",
-  "deterministic_grievance_query",
+  "caller_reported",
 ]);
 
 export const InterventionDocSchema = z.object({
@@ -166,7 +168,7 @@ export const ImportJobDocSchema = z.object({
   status: ImportJobStatusSchema,
   verificationMode: ImportVerificationModeSchema,
   sampleGrievanceId: FirestoreIdSchema.nullable(),
-  errors: z.array(z.string().trim().max(500)).max(100),
+  errors: z.array(z.string().trim().min(1).max(500)).max(100),
   createdBy: FirestoreIdSchema,
   createdAt: IsoTimestampSchema,
 });

@@ -153,7 +153,7 @@
         "completedBy": { "type": "string", "maxLength": 128 },
         "completedAt": { "type": "string", "format": "date-time" },
         "postInterventionRecurrence": { "type": "integer" },
-        "measurementSource": { "type": "string", "enum": ["unmeasured", "deterministic_grievance_query"] },
+        "measurementSource": { "type": "string", "enum": ["unmeasured", "caller_reported"] },
         "verificationWindowDays": { "type": "integer" },
         "verificationEvidenceIds": { "type": "array" },
         "effectivenessSummary": { "type": "string", "minLength": 10, "maxLength": 1000 },

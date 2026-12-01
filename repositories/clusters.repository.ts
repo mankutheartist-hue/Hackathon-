@@ -106,11 +106,47 @@ export class ClustersRepository extends BaseFirestoreRepository<ClusterDoc> {
   }
 
   async listBounded(
-    options: { department?: string; district?: string; riskLevel?: string; limit?: number; pageToken?: string },
+    options: {
+      department?: string;
+      district?: string;
+      riskLevel?: string;
+      status?: ClusterStatus;
+      limit?: number;
+      pageToken?: string;
+    },
     idToken: string
   ): Promise<PaginatedResult<FirestoreDocumentRecord<ClusterDoc>>> {
     const limit = Math.min(Math.max(1, options.limit ?? 20), 100);
     const filters: Record<string, unknown>[] = [];
+
+    if (options.status) {
+      filters.push({
+        fieldFilter: {
+          field: { fieldPath: "status" },
+          op: "EQUAL",
+          value: { stringValue: options.status },
+        },
+      });
+    } else {
+      // Required so Firestore's query analyzer can prove allow list (existing().status in [...])
+      filters.push({
+        fieldFilter: {
+          field: { fieldPath: "status" },
+          op: "IN",
+          value: {
+            arrayValue: {
+              values: [
+                { stringValue: "active" },
+                { stringValue: "under_investigation" },
+                { stringValue: "mitigating" },
+                { stringValue: "resolved" },
+              ],
+            },
+          },
+        },
+      });
+    }
+
     if (options.department) {
       filters.push({
         fieldFilter: {
@@ -136,13 +172,6 @@ export class ClustersRepository extends BaseFirestoreRepository<ClusterDoc> {
           op: "EQUAL",
           value: { stringValue: options.riskLevel },
         },
-      });
-    }
-
-    if (filters.length === 0) {
-      return this.list(idToken, {
-        pageSize: limit,
-        pageToken: options.pageToken,
       });
     }
 

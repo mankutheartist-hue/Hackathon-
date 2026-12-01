@@ -6,8 +6,14 @@ import {
   type RootCauseReportDoc,
   type RootCauseValidationStatus,
 } from "@/schemas";
-import type { FirestoreDocumentRecord } from "@/types";
+import type { FirestoreDocumentRecord, PaginatedResult } from "@/types";
 import { BaseFirestoreRepository } from "./base.repository";
+
+export interface RootCauseListFilters {
+  clusterId?: string;
+  validationStatus?: RootCauseValidationStatus;
+  limit?: number;
+}
 
 const RootCauseCreateInputSchema = RootCauseReportDocSchema.omit({
   createdAt: true,
@@ -200,5 +206,64 @@ export class RootCausesRepository extends BaseFirestoreRepository<RootCauseRepor
       throw new AppError(404, "REPORT_NOT_FOUND", "Root-cause report not found after update.");
     }
     return updated;
+  }
+
+  async listFiltered(
+    filters: RootCauseListFilters,
+    idToken: string
+  ): Promise<PaginatedResult<FirestoreDocumentRecord<RootCauseReportDoc>>> {
+    const limit = Math.min(Math.max(1, filters.limit ?? 50), 200);
+    const whereFilters: Record<string, unknown>[] = [];
+
+    if (filters.validationStatus) {
+      whereFilters.push({
+        fieldFilter: {
+          field: { fieldPath: "validationStatus" },
+          op: "EQUAL",
+          value: { stringValue: filters.validationStatus },
+        },
+      });
+    } else {
+      whereFilters.push({
+        fieldFilter: {
+          field: { fieldPath: "validationStatus" },
+          op: "IN",
+          value: {
+            arrayValue: {
+              values: [
+                { stringValue: "pending_review" },
+                { stringValue: "approved" },
+                { stringValue: "needs_investigation" },
+                { stringValue: "rejected" },
+              ],
+            },
+          },
+        },
+      });
+    }
+
+    if (filters.clusterId) {
+      whereFilters.push({
+        fieldFilter: {
+          field: { fieldPath: "clusterId" },
+          op: "EQUAL",
+          value: { stringValue: filters.clusterId },
+        },
+      });
+    }
+
+    const rows = await this.client.runQuery<Record<string, unknown>>(
+      {
+        from: [{ collectionId: this.collectionPath }],
+        where:
+          whereFilters.length === 1
+            ? whereFilters[0]
+            : { compositeFilter: { op: "AND", filters: whereFilters } },
+        limit,
+      },
+      idToken
+    );
+
+    return { items: rows.map((r) => this.parseRecord(r)) };
   }
 }

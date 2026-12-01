@@ -12,6 +12,7 @@ export async function GET(req: Request) {
   try {
     const query = parseSearchParams(req.url, HealthQuerySchema);
     let authenticatedIdToken: string | undefined;
+    let authenticatedUid: string | undefined;
 
     if (query.checkFirestore === "true") {
       const authResult = await requireAuth(req);
@@ -19,10 +20,12 @@ export async function GET(req: Request) {
         return authResult.response;
       }
       authenticatedIdToken = authResult.auth.idToken;
+      authenticatedUid = authResult.auth.user.uid;
     }
 
     const health = await getBackendHealthStatus({
       authenticatedIdToken,
+      authenticatedUid,
       checkFirestoreWithUserToken: query.checkFirestore === "true",
     });
 

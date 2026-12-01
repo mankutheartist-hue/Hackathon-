@@ -5,6 +5,7 @@ import type { HealthCheckState, HealthResponse } from "@/schemas";
 
 export interface HealthCheckOptions {
   authenticatedIdToken?: string;
+  authenticatedUid?: string;
   checkFirestoreWithUserToken?: boolean;
   firestoreClient?: FirestoreRestClient;
 }
@@ -31,11 +32,19 @@ export async function getBackendHealthStatus(
     } else {
       try {
         const client = options.firestoreClient ?? new FirestoreRestClient();
-        await client.getDocument(
-          "healthCheck",
-          "connectivityProbe",
-          options.authenticatedIdToken
-        );
+        if (options.authenticatedUid) {
+          await client.getDocument(
+            "users",
+            options.authenticatedUid,
+            options.authenticatedIdToken
+          );
+        } else {
+          await client.getDocument(
+            "healthCheck",
+            "connectivityProbe",
+            options.authenticatedIdToken
+          );
+        }
         firestoreState = "connected";
       } catch (error) {
         if (error instanceof FirestoreRestError && error.statusCode === 403) {

@@ -1,9 +1,729 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Baseline zero-trust default-deny catch-all until GRIP collections are added in Phase 3
+    // 1. Global Zero-Trust Default-Deny Safety Net
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    // 2. Global Identity, Path, and Role Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && userDocExists() && userDoc().status == 'active';
+    }
+
+    function isAdmin() {
+      return isActiveUser() && userDoc().role == 'admin';
+    }
+
+    function isAnalystOrAdmin() {
+      return isActiveUser() && userDoc().role in ['admin', 'analyst'];
+    }
+
+    function isOfficer() {
+      return isActiveUser() && userDoc().role == 'officer';
+    }
+
+    function isViewer() {
+      return isActiveUser() && userDoc().role == 'viewer';
+    }
+
+    function isStaffReader() {
+      return isActiveUser() && userDoc().role in ['admin', 'analyst', 'officer', 'viewer'];
+    }
+
+    function isValidActiveOfficer(officerUid) {
+      return isValidId(officerUid)
+        && exists(/databases/$(database)/documents/users/$(officerUid))
+        && get(/databases/$(database)/documents/users/$(officerUid)).data.role == 'officer'
+        && get(/databases/$(database)/documents/users/$(officerUid)).data.status == 'active';
+    }
+
+    // 3. Standalone Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'department', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'analyst', 'officer', 'viewer']
+        && data.status in ['active', 'suspended', 'pending']
+        && (!('department' in data) || (data.department is string && data.department.size() >= 1 && data.department.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGrievance(data, grievanceId) {
+      return data.keys().hasAll([
+          'grievanceId', 'originalDescription', 'normalizedDescription', 'language',
+          'department', 'category', 'district', 'ward', 'submissionDate', 'status',
+          'resolutionRemarks', 'citizenFeedback', 'reopened', 'clusterId',
+          'isSynthetic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'grievanceId', 'originalDescription', 'normalizedDescription', 'language',
+          'department', 'category', 'district', 'ward', 'submissionDate', 'status',
+          'resolutionRemarks', 'citizenFeedback', 'reopened', 'clusterId',
+          'isSynthetic', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.grievanceId)
+        && data.grievanceId == grievanceId
+        && data.originalDescription is string && data.originalDescription.size() >= 5 && data.originalDescription.size() <= 4000
+        && data.normalizedDescription is string && data.normalizedDescription.size() >= 1 && data.normalizedDescription.size() <= 4000
+        && data.language in ['hi', 'en', 'hinglish', 'unknown']
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 160
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.ward is string && data.ward.size() >= 1 && data.ward.size() <= 120
+        && data.submissionDate is timestamp
+        && data.status in ['open', 'in_progress', 'resolved', 'reopened']
+        && (data.resolutionRemarks == null || (data.resolutionRemarks is string && data.resolutionRemarks.size() <= 2000))
+        && (data.citizenFeedback == null || (data.citizenFeedback is string && data.citizenFeedback.size() <= 1000))
+        && data.reopened is int && data.reopened >= 0 && data.reopened <= 100
+        && (data.clusterId == null || isValidId(data.clusterId))
+        && data.isSynthetic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGrievanceTransition(currentStatus, nextStatus) {
+      return (currentStatus == nextStatus)
+        || (currentStatus == 'open' && nextStatus in ['in_progress', 'resolved'])
+        || (currentStatus == 'in_progress' && nextStatus in ['resolved', 'open'])
+        || (currentStatus == 'resolved' && nextStatus == 'reopened')
+        || (currentStatus == 'reopened' && nextStatus in ['in_progress', 'resolved']);
+    }
+
+    function isValidCluster(data, clusterId) {
+      return data.keys().hasAll([
+          'clusterId', 'title', 'department', 'category', 'district',
+          'grievanceIds', 'complaintCount', 'recurrenceRate', 'growthRate',
+          'riskScore', 'riskLevel', 'status', 'isSynthetic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clusterId', 'title', 'department', 'category', 'district',
+          'grievanceIds', 'complaintCount', 'recurrenceRate', 'growthRate',
+          'riskScore', 'riskLevel', 'status', 'isSynthetic', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.clusterId)
+        && data.clusterId == clusterId
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 240
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 160
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        // Note: Rules validate size & first element; complete element-by-element validation is enforced in Zod/ClustersRepository
+        && data.grievanceIds is list && data.grievanceIds.size() >= 1 && data.grievanceIds.size() <= 200 && isValidId(data.grievanceIds[0])
+        && data.complaintCount is int && data.complaintCount >= 1 && data.complaintCount <= 100000
+        && (data.recurrenceRate is float || data.recurrenceRate is int) && data.recurrenceRate >= 0 && data.recurrenceRate <= 1
+        && (data.growthRate is float || data.growthRate is int) && data.growthRate >= -100 && data.growthRate <= 10000
+        && (data.riskScore is float || data.riskScore is int) && data.riskScore >= 0 && data.riskScore <= 100
+        && data.riskLevel in ['critical', 'high', 'medium', 'low']
+        && data.status in ['active', 'under_investigation', 'mitigating', 'resolved']
+        && data.isSynthetic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRootCauseReport(data, reportId) {
+      return data.keys().hasAll([
+          'reportId', 'clusterId', 'probableCauses', 'fiveWhys',
+          'supportingEvidence', 'contradictoryEvidence', 'missingInformation',
+          'confidence', 'validationStatus', 'createdBy', 'validatedBy', 'validatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId', 'clusterId', 'probableCauses', 'fiveWhys',
+          'supportingEvidence', 'contradictoryEvidence', 'missingInformation',
+          'confidence', 'validationStatus', 'createdBy', 'validatedBy', 'validatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.reportId)
+        && data.reportId == reportId
+        && isValidId(data.clusterId)
+        && data.probableCauses is list && data.probableCauses.size() >= 1 && data.probableCauses.size() <= 10
+        && data.probableCauses[0] is string && data.probableCauses[0].size() >= 3 && data.probableCauses[0].size() <= 500
+        && data.fiveWhys is list && data.fiveWhys.size() >= 1 && data.fiveWhys.size() <= 5
+        && data.fiveWhys[0] is string && data.fiveWhys[0].size() >= 3 && data.fiveWhys[0].size() <= 500
+        && data.supportingEvidence is list && data.supportingEvidence.size() <= 20
+        && (data.supportingEvidence.size() == 0 || (data.supportingEvidence[0] is string && data.supportingEvidence[0].size() >= 3 && data.supportingEvidence[0].size() <= 500))
+        && data.contradictoryEvidence is list && data.contradictoryEvidence.size() <= 20
+        && (data.contradictoryEvidence.size() == 0 || (data.contradictoryEvidence[0] is string && data.contradictoryEvidence[0].size() >= 3 && data.contradictoryEvidence[0].size() <= 500))
+        && data.missingInformation is list && data.missingInformation.size() <= 20
+        && (data.missingInformation.size() == 0 || (data.missingInformation[0] is string && data.missingInformation[0].size() >= 3 && data.missingInformation[0].size() <= 500))
+        && (data.confidence is float || data.confidence is int) && data.confidence >= 0 && data.confidence <= 1
+        && data.validationStatus in ['pending_review', 'approved', 'needs_investigation', 'rejected']
+        && isValidId(data.createdBy)
+        && (data.validatedBy == null || isValidId(data.validatedBy))
+        && (data.validatedAt == null || data.validatedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRootCauseTransition(currentStatus, nextStatus, adminOverride) {
+      return (currentStatus == nextStatus)
+        || (currentStatus == 'pending_review' && nextStatus in ['approved', 'needs_investigation', 'rejected'])
+        || (currentStatus == 'needs_investigation' && nextStatus in ['pending_review', 'approved', 'rejected'])
+        || (currentStatus == 'rejected' && nextStatus == 'pending_review')
+        || (currentStatus == 'approved' && adminOverride && nextStatus in ['pending_review', 'needs_investigation', 'rejected']);
+    }
+
+    function isValidIntervention(data, interventionId) {
+      return data.keys().hasAll([
+          'interventionId', 'clusterId', 'rootCauseReportId', 'recommendedAction',
+          'department', 'assignedOfficer', 'deadline', 'expectedOutcome', 'status',
+          'baselineRecurrence', 'completedBy', 'completedAt',
+          'postInterventionRecurrence', 'measurementSource', 'verificationWindowDays',
+          'verificationEvidenceIds', 'effectivenessSummary',
+          'effectivenessVerifiedBy', 'effectivenessVerifiedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'interventionId', 'clusterId', 'rootCauseReportId', 'recommendedAction',
+          'department', 'assignedOfficer', 'deadline', 'expectedOutcome', 'status',
+          'baselineRecurrence', 'completedBy', 'completedAt',
+          'postInterventionRecurrence', 'measurementSource', 'verificationWindowDays',
+          'verificationEvidenceIds', 'effectivenessSummary',
+          'effectivenessVerifiedBy', 'effectivenessVerifiedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.interventionId)
+        && data.interventionId == interventionId
+        && isValidId(data.clusterId)
+        && isValidId(data.rootCauseReportId)
+        && data.recommendedAction is string && data.recommendedAction.size() >= 5 && data.recommendedAction.size() <= 1000
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+        && isValidId(data.assignedOfficer)
+        && data.deadline is timestamp
+        && data.expectedOutcome is string && data.expectedOutcome.size() >= 5 && data.expectedOutcome.size() <= 1000
+        && data.status in ['proposed', 'approved', 'in_progress', 'completed', 'verified_effective']
+        && data.baselineRecurrence is int && data.baselineRecurrence >= 0 && data.baselineRecurrence <= 100000
+        && (data.completedBy == null || isValidId(data.completedBy))
+        && (data.completedAt == null || data.completedAt is timestamp)
+        && (data.postInterventionRecurrence == null || (data.postInterventionRecurrence is int && data.postInterventionRecurrence >= 0 && data.postInterventionRecurrence <= 100000))
+        && data.measurementSource in ['unmeasured', 'caller_reported']
+        && (data.verificationWindowDays == null || (data.verificationWindowDays is int && data.verificationWindowDays >= 7 && data.verificationWindowDays <= 365))
+        && data.verificationEvidenceIds is list && data.verificationEvidenceIds.size() <= 50
+        && (data.verificationEvidenceIds.size() == 0 || isValidId(data.verificationEvidenceIds[0]))
+        && (data.effectivenessSummary == null || (data.effectivenessSummary is string && data.effectivenessSummary.size() >= 10 && data.effectivenessSummary.size() <= 1000))
+        && (data.effectivenessVerifiedBy == null || isValidId(data.effectivenessVerifiedBy))
+        && (data.effectivenessVerifiedAt == null || data.effectivenessVerifiedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInterventionTransition(currentStatus, nextStatus) {
+      return (currentStatus == nextStatus)
+        || (currentStatus == 'proposed' && nextStatus == 'approved')
+        || (currentStatus == 'approved' && nextStatus == 'in_progress')
+        || (currentStatus == 'in_progress' && nextStatus == 'completed')
+        || (currentStatus == 'completed' && nextStatus == 'verified_effective');
+    }
+
+    function isValidImportJob(data, importId) {
+      return data.keys().hasAll([
+          'importId', 'fileName', 'totalRecords', 'validRecords',
+          'rejectedRecords', 'status', 'verificationMode', 'sampleGrievanceId',
+          'errors', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'importId', 'fileName', 'totalRecords', 'validRecords',
+          'rejectedRecords', 'status', 'verificationMode', 'sampleGrievanceId',
+          'errors', 'createdBy', 'createdAt'
+        ])
+        && isValidId(data.importId)
+        && data.importId == importId
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && data.totalRecords is int && data.totalRecords >= 0 && data.totalRecords <= 50000
+        && data.validRecords is int && data.validRecords >= 0 && data.validRecords <= 50000
+        && data.rejectedRecords is int && data.rejectedRecords >= 0 && data.rejectedRecords <= 50000
+        && data.status in ['previewed', 'commit_reported', 'partial_failure_reported', 'failed']
+        && data.verificationMode == 'caller_reported'
+        && (data.sampleGrievanceId == null || isValidId(data.sampleGrievanceId))
+        && data.errors is list && data.errors.size() <= 100
+        && (data.errors.size() == 0 || (data.errors[0] is string && data.errors[0].size() >= 1 && data.errors[0].size() <= 500))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidImportJobTransition(currentStatus, nextStatus, adminOverride) {
+      return (currentStatus == nextStatus)
+        || (currentStatus == 'previewed' && nextStatus in ['commit_reported', 'partial_failure_reported', 'failed'])
+        || (adminOverride && currentStatus in ['commit_reported', 'partial_failure_reported'] && nextStatus == 'failed');
+    }
+
+    function isValidAuditMetadata(meta) {
+      return meta is map
+        && meta.keys().hasOnly([
+          'source', 'note', 'previousStatus', 'nextStatus',
+          'previousRole', 'nextRole', 'count', 'importId',
+          'clusterId', 'district', 'department', 'reason'
+        ])
+        && (!('source' in meta) || (meta.source is string && meta.source.size() <= 120))
+        && (!('note' in meta) || (meta.note is string && meta.note.size() <= 500))
+        && (!('previousStatus' in meta) || (meta.previousStatus is string && meta.previousStatus.size() <= 64))
+        && (!('nextStatus' in meta) || (meta.nextStatus is string && meta.nextStatus.size() <= 64))
+        && (!('previousRole' in meta) || meta.previousRole in ['admin', 'analyst', 'officer', 'viewer'])
+        && (!('nextRole' in meta) || meta.nextRole in ['admin', 'analyst', 'officer', 'viewer'])
+        && (!('count' in meta) || (meta.count is int && meta.count >= 0 && meta.count <= 50000))
+        && (!('importId' in meta) || isValidId(meta.importId))
+        && (!('clusterId' in meta) || isValidId(meta.clusterId))
+        && (!('district' in meta) || (meta.district is string && meta.district.size() <= 80))
+        && (!('department' in meta) || (meta.department is string && meta.department.size() <= 120))
+        && (!('reason' in meta) || (meta.reason is string && meta.reason.size() <= 500));
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasAll([
+          'logId', 'actorUid', 'action', 'resourceType', 'resourceId',
+          'trustLevel', 'timestamp', 'metadata'
+        ])
+        && data.keys().hasOnly([
+          'logId', 'actorUid', 'action', 'resourceType', 'resourceId',
+          'trustLevel', 'timestamp', 'metadata'
+        ])
+        && isValidId(data.logId)
+        && data.logId == logId
+        && isValidId(data.actorUid)
+        && data.action in [
+          'auth.session_verified',
+          'user.create', 'user.profile_update', 'user.role_update', 'user.status_update',
+          'grievance.create', 'grievance.update', 'grievance.officer_update', 'grievance.delete',
+          'cluster.create', 'cluster.update', 'cluster.delete',
+          'rootCauseReport.create', 'rootCauseReport.update', 'rootCauseReport.validate', 'rootCauseReport.delete',
+          'intervention.create', 'intervention.update', 'intervention.officer_progress', 'intervention.verify', 'intervention.delete',
+          'importJob.preview', 'importJob.commit_report', 'importJob.delete'
+        ]
+        && data.resourceType in ['user', 'grievance', 'cluster', 'rootCauseReport', 'intervention', 'importJob']
+        && isValidId(data.resourceId)
+        && data.trustLevel in ['caller_reported', 'system_verified']
+        && data.timestamp is timestamp
+        && isValidAuditMetadata(data.metadata);
+    }
+
+    function isAuthorizedAuditAction(action, resourceType) {
+      return (
+        // Admin-only privileged audit events
+        (action in ['user.create', 'user.role_update', 'user.status_update'] && resourceType == 'user' && isAdmin()) ||
+        (action == 'grievance.delete' && resourceType == 'grievance' && isAdmin()) ||
+        (action == 'cluster.delete' && resourceType == 'cluster' && isAdmin()) ||
+        (action == 'rootCauseReport.delete' && resourceType == 'rootCauseReport' && isAdmin()) ||
+        (action == 'intervention.delete' && resourceType == 'intervention' && isAdmin()) ||
+        (action == 'importJob.delete' && resourceType == 'importJob' && isAdmin()) ||
+        // Analyst/Admin operational audit events
+        (action in ['grievance.create', 'grievance.update'] && resourceType == 'grievance' && isAnalystOrAdmin()) ||
+        (action in ['cluster.create', 'cluster.update'] && resourceType == 'cluster' && isAnalystOrAdmin()) ||
+        (action in ['rootCauseReport.create', 'rootCauseReport.update', 'rootCauseReport.validate'] && resourceType == 'rootCauseReport' && isAnalystOrAdmin()) ||
+        (action in ['intervention.create', 'intervention.update', 'intervention.verify'] && resourceType == 'intervention' && isAnalystOrAdmin()) ||
+        (action in ['importJob.preview', 'importJob.commit_report'] && resourceType == 'importJob' && isAnalystOrAdmin()) ||
+        // Officer/Analyst/Admin execution audit events
+        (action == 'grievance.officer_update' && resourceType == 'grievance' && (isOfficer() || isAnalystOrAdmin())) ||
+        (action == 'intervention.officer_progress' && resourceType == 'intervention' && (isOfficer() || isAnalystOrAdmin())) ||
+        // Active user self-events
+        (action in ['auth.session_verified', 'user.profile_update'] && resourceType == 'user' && isActiveUser())
+      );
+    }
+
+    // 4. Collection Match Blocks
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            request.auth.uid == uid
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'viewer'
+            && incoming().status == 'pending'
+          ) || isAdmin()
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && (uid != request.auth.uid || (incoming().role == existing().role && incoming().status == existing().status))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'department', 'displayName', 'updatedAt'])
+          ) || (
+            request.auth.uid == uid
+            && existing().status != 'suspended'
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /grievances/{grievanceId} {
+      allow get: if isStaffReader() && isValidId(grievanceId);
+      allow list: if isStaffReader() && existing().status in ['open', 'in_progress', 'resolved', 'reopened'];
+
+      allow create: if isSignedIn()
+        && isValidId(grievanceId)
+        && isValidGrievance(incoming(), grievanceId)
+        && isAnalystOrAdmin()
+        && (incoming().clusterId == null || exists(/databases/$(database)/documents/clusters/$(incoming().clusterId)))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(grievanceId)
+        && isValidGrievance(incoming(), grievanceId)
+        && incoming().grievanceId == existing().grievanceId
+        && incoming().originalDescription == existing().originalDescription
+        && incoming().district == existing().district
+        && incoming().ward == existing().ward
+        && incoming().submissionDate == existing().submissionDate
+        && incoming().isSynthetic == existing().isSynthetic
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().reopened >= existing().reopened
+        && isValidGrievanceTransition(existing().status, incoming().status)
+        && (incoming().clusterId == null || exists(/databases/$(database)/documents/clusters/$(incoming().clusterId)))
+        && (
+          (
+            isAnalystOrAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'normalizedDescription', 'language', 'department', 'category',
+              'status', 'resolutionRemarks', 'citizenFeedback', 'reopened',
+              'clusterId', 'updatedAt'
+            ])
+          ) || (
+            isOfficer()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'resolutionRemarks', 'reopened', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(grievanceId);
+    }
+
+    match /clusters/{clusterId} {
+      allow get: if isStaffReader() && isValidId(clusterId);
+      allow list: if isStaffReader() && existing().status in ['active', 'under_investigation', 'mitigating', 'resolved'];
+
+      allow create: if isSignedIn()
+        && isValidId(clusterId)
+        && isValidCluster(incoming(), clusterId)
+        && isAnalystOrAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(clusterId)
+        && isValidCluster(incoming(), clusterId)
+        && isAnalystOrAdmin()
+        && incoming().clusterId == existing().clusterId
+        && incoming().department == existing().department
+        && incoming().category == existing().category
+        && incoming().district == existing().district
+        && incoming().isSynthetic == existing().isSynthetic
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'resolved' || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'grievanceIds', 'complaintCount', 'recurrenceRate',
+          'growthRate', 'riskScore', 'riskLevel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(clusterId);
+    }
+
+    match /rootCauseReports/{reportId} {
+      allow get: if isStaffReader() && isValidId(reportId);
+      allow list: if isStaffReader() && existing().validationStatus in ['pending_review', 'approved', 'needs_investigation', 'rejected'];
+
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidRootCauseReport(incoming(), reportId)
+        && isAnalystOrAdmin()
+        && exists(/databases/$(database)/documents/clusters/$(incoming().clusterId))
+        && incoming().createdBy == request.auth.uid
+        && incoming().validationStatus == 'pending_review'
+        && incoming().validatedBy == null
+        && incoming().validatedAt == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(reportId)
+        && isValidRootCauseReport(incoming(), reportId)
+        && isAnalystOrAdmin()
+        && incoming().reportId == existing().reportId
+        && incoming().clusterId == existing().clusterId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().validationStatus != 'approved' || isAdmin())
+        && isValidRootCauseTransition(existing().validationStatus, incoming().validationStatus, isAdmin())
+        && (incoming().validationStatus != 'approved' || existing().createdBy != request.auth.uid || isAdmin())
+        && (
+          (
+            incoming().validationStatus in ['approved', 'needs_investigation', 'rejected']
+            && incoming().validatedBy == request.auth.uid
+            && incoming().validatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'validationStatus', 'validatedBy', 'validatedAt', 'updatedAt'
+            ])
+          ) || (
+            incoming().validationStatus == existing().validationStatus
+            && incoming().validatedBy == existing().validatedBy
+            && incoming().validatedAt == existing().validatedAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'probableCauses', 'fiveWhys', 'supportingEvidence',
+              'contradictoryEvidence', 'missingInformation', 'confidence', 'updatedAt'
+            ])
+          ) || (
+            incoming().validationStatus == 'pending_review'
+            && incoming().validatedBy == null
+            && incoming().validatedAt == null
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'probableCauses', 'fiveWhys', 'supportingEvidence',
+              'contradictoryEvidence', 'missingInformation', 'confidence',
+              'validationStatus', 'validatedBy', 'validatedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /interventions/{interventionId} {
+      allow get: if isValidId(interventionId) && (
+        isAnalystOrAdmin() ||
+        isViewer() ||
+        (isOfficer() && existing().assignedOfficer == request.auth.uid)
+      );
+      allow list: if (
+        (isAnalystOrAdmin() || isViewer())
+        && existing().status in ['proposed', 'approved', 'in_progress', 'completed', 'verified_effective']
+      ) || (
+        isOfficer() && existing().assignedOfficer == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(interventionId)
+        && isValidIntervention(incoming(), interventionId)
+        && isAnalystOrAdmin()
+        && exists(/databases/$(database)/documents/clusters/$(incoming().clusterId))
+        && get(/databases/$(database)/documents/clusters/$(incoming().clusterId)).data.status != 'resolved'
+        && get(/databases/$(database)/documents/clusters/$(incoming().clusterId)).data.department == incoming().department
+        && exists(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId))
+        && get(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId)).data.clusterId == incoming().clusterId
+        && get(/databases/$(database)/documents/rootCauseReports/$(incoming().rootCauseReportId)).data.validationStatus == 'approved'
+        && isValidActiveOfficer(incoming().assignedOfficer)
+        && incoming().status == 'proposed'
+        && incoming().completedBy == null
+        && incoming().completedAt == null
+        && incoming().postInterventionRecurrence == null
+        && incoming().measurementSource == 'unmeasured'
+        && incoming().verificationWindowDays == null
+        && incoming().verificationEvidenceIds.size() == 0
+        && incoming().effectivenessSummary == null
+        && incoming().effectivenessVerifiedBy == null
+        && incoming().effectivenessVerifiedAt == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(interventionId)
+        && isValidIntervention(incoming(), interventionId)
+        && incoming().interventionId == existing().interventionId
+        && incoming().clusterId == existing().clusterId
+        && incoming().rootCauseReportId == existing().rootCauseReportId
+        && incoming().department == existing().department
+        && incoming().baselineRecurrence == existing().baselineRecurrence
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'verified_effective' || isAdmin())
+        && (incoming().assignedOfficer == existing().assignedOfficer || isValidActiveOfficer(incoming().assignedOfficer))
+        && isValidInterventionTransition(existing().status, incoming().status)
+        && (
+          (
+            // Officer path: execution progress & completion only (cannot touch effectiveness evidence)
+            isOfficer()
+            && existing().assignedOfficer == request.auth.uid
+            && (
+              (
+                existing().status == 'approved'
+                && incoming().status == 'in_progress'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) || (
+                existing().status == 'in_progress'
+                && incoming().status == 'completed'
+                && incoming().completedBy == request.auth.uid
+                && incoming().completedAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedBy', 'completedAt', 'updatedAt'])
+              )
+            )
+          ) || (
+            // Analyst/Admin path A: manage proposed/approved/in_progress lifecycle
+            isAnalystOrAdmin()
+            && incoming().status in ['proposed', 'approved', 'in_progress']
+            && incoming().completedBy == null
+            && incoming().completedAt == null
+            && incoming().postInterventionRecurrence == null
+            && incoming().measurementSource == 'unmeasured'
+            && incoming().verificationWindowDays == null
+            && incoming().verificationEvidenceIds.size() == 0
+            && incoming().effectivenessSummary == null
+            && incoming().effectivenessVerifiedBy == null
+            && incoming().effectivenessVerifiedAt == null
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'recommendedAction', 'assignedOfficer', 'deadline',
+              'expectedOutcome', 'status', 'updatedAt'
+            ])
+          ) || (
+            // Analyst/Admin path B: mark completed
+            isAnalystOrAdmin()
+            && existing().status == 'in_progress'
+            && incoming().status == 'completed'
+            && incoming().completedBy == request.auth.uid
+            && incoming().completedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completedBy', 'completedAt', 'updatedAt'
+            ])
+          ) || (
+            // Analyst/Admin path C: independent effectiveness review (completed -> verified_effective)
+            // Under Starter Tier (no trusted server measurement), measurementSource stays 'caller_reported'.
+            // Rules verify evidence[0] exists in /grievances and belongs to the cluster; indices 1..N-1 cannot be looped in Rules.
+            isAnalystOrAdmin()
+            && existing().status == 'completed'
+            && incoming().status == 'verified_effective'
+            && (existing().assignedOfficer != request.auth.uid || isAdmin())
+            && incoming().completedBy == existing().completedBy
+            && incoming().completedAt == existing().completedAt
+            && incoming().measurementSource == 'caller_reported'
+            && existing().baselineRecurrence > 0
+            && incoming().postInterventionRecurrence != null
+            && incoming().postInterventionRecurrence < existing().baselineRecurrence
+            && incoming().verificationWindowDays is int
+            && incoming().verificationWindowDays >= 7
+            && incoming().verificationWindowDays <= 365
+            && incoming().verificationEvidenceIds.size() >= 1
+            && isValidId(incoming().verificationEvidenceIds[0])
+            && exists(/databases/$(database)/documents/grievances/$(incoming().verificationEvidenceIds[0]))
+            && get(/databases/$(database)/documents/grievances/$(incoming().verificationEvidenceIds[0])).data.clusterId == existing().clusterId
+            && incoming().effectivenessSummary is string
+            && incoming().effectivenessSummary.size() >= 10
+            && incoming().effectivenessSummary.size() <= 1000
+            && incoming().effectivenessVerifiedBy == request.auth.uid
+            && incoming().effectivenessVerifiedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'postInterventionRecurrence', 'measurementSource',
+              'verificationWindowDays', 'verificationEvidenceIds', 'effectivenessSummary',
+              'effectivenessVerifiedBy', 'effectivenessVerifiedAt', 'updatedAt'
+            ])
+          ) || (
+            // Admin-only post-verification metadata adjustment (cannot erase verification evidence)
+            isAdmin()
+            && existing().status == 'verified_effective'
+            && incoming().status == 'verified_effective'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'recommendedAction', 'deadline', 'expectedOutcome', 'effectivenessSummary', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(interventionId);
+    }
+
+    match /importJobs/{importId} {
+      allow get: if isAnalystOrAdmin() && isValidId(importId);
+      allow list: if isAnalystOrAdmin() && existing().status in ['previewed', 'commit_reported', 'partial_failure_reported', 'failed'];
+
+      allow create: if isSignedIn()
+        && isValidId(importId)
+        && isValidImportJob(incoming(), importId)
+        && isAnalystOrAdmin()
+        && incoming().createdBy == request.auth.uid
+        && incoming().status in ['previewed', 'failed']
+        && incoming().verificationMode == 'caller_reported'
+        && incoming().sampleGrievanceId == null
+        && incoming().validRecords + incoming().rejectedRecords == incoming().totalRecords
+        && incoming().createdAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(importId)
+        && isValidImportJob(incoming(), importId)
+        && isAnalystOrAdmin()
+        && incoming().importId == existing().importId
+        && incoming().fileName == existing().fileName
+        && incoming().totalRecords == existing().totalRecords
+        && incoming().verificationMode == existing().verificationMode
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && (existing().status != 'commit_reported' || isAdmin())
+        && isValidImportJobTransition(existing().status, incoming().status, isAdmin())
+        && (incoming().validRecords + incoming().rejectedRecords == incoming().totalRecords)
+        && (isAdmin() || (incoming().validRecords <= existing().validRecords && incoming().rejectedRecords >= existing().rejectedRecords))
+        && (
+          incoming().status != 'commit_reported' ||
+          (
+            incoming().validRecords > 0
+            && isValidId(incoming().sampleGrievanceId)
+            && exists(/databases/$(database)/documents/grievances/$(incoming().sampleGrievanceId))
+          )
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'sampleGrievanceId', 'validRecords', 'rejectedRecords', 'errors'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(importId);
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin() && existing().resourceType in ['user', 'grievance', 'cluster', 'rootCauseReport', 'intervention', 'importJob'];
+
+      // Under Starter Tier (no Admin SDK), rules cannot verify that a write came from a trusted backend server.
+      // Therefore all token-forwarded writes are strictly locked to trustLevel == 'caller_reported'.
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().trustLevel == 'caller_reported'
+        && incoming().timestamp == request.time
+        && isAuthorizedAuditAction(incoming().action, incoming().resourceType);
+
+      allow update, delete: if false;
     }
   }
 }

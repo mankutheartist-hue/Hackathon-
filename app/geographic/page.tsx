@@ -1,59 +1,122 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, MapPin } from "lucide-react";
+import { ArrowRight, MapPin, Search } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import {
+  DataSourceBanner,
   EmptyState,
   ErrorState,
   LoadingSkeleton,
-  SyntheticDataBanner,
 } from "@/components/ui/DataStates";
 import { SemanticStatus } from "@/components/ui/RiskIndicator";
-import { gripFrontendService } from "@/services/api/grip-client";
+import {
+  clusterRecordToDoc,
+  computeLiveDistrictMetrics,
+  grievanceRecordToDoc,
+  gripFrontendService,
+  gripLiveApi,
+} from "@/services/api/grip-client";
 import type { DistrictMetric } from "@/types/frontend";
 
 type RegionFilter = "All" | DistrictMetric["regionZone"];
 
+interface DistrictViewRow {
+  district: string;
+  division: string;
+  regionZone: DistrictMetric["regionZone"];
+  totalComplaints: number;
+  recurringComplaints: number;
+  recurrenceRate: number;
+  highRiskClusters: number;
+  dominantDepartment: string;
+  dominantCategory: string;
+  departmentBreakdown: Array<{ department: string; count: number }>;
+  hotspotWards: string[];
+  monthOverMonthDelta: number;
+  linkedClusterIds: string[];
+}
+
 export default function GeographicPage() {
-  const [districts, setDistricts] = useState<DistrictMetric[]>([]);
+  const { authStatus, dataMode, getIdToken } = useAuth();
+  const isLive = dataMode === "live" && authStatus === "active";
+
+  const [districts, setDistricts] = useState<DistrictViewRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("All");
-  const [selectedDistrictName, setSelectedDistrictName] = useState<string>("Bhopal");
+  const [districtSearch, setDistrictSearch] = useState("");
+  const [selectedDistrictName, setSelectedDistrictName] =
+    useState<string>("Bhopal");
+
+  const loadGeographic = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (!isLive) {
+        const [gList, cList] = await Promise.all([
+          gripFrontendService.listGrievances(),
+          gripFrontendService.listClusters(),
+        ]);
+        const metrics = computeLiveDistrictMetrics(
+          gList.map(grievanceRecordToDoc),
+          cList.map(clusterRecordToDoc)
+        );
+        setDistricts(metrics);
+        setSelectedDistrictName(metrics[0]?.district ?? "Bhopal");
+        setLoading(false);
+        return;
+      }
+
+      const token = await getIdToken();
+      if (!token) {
+        setError("Missing authentication token.");
+        setLoading(false);
+        return;
+      }
+      const [gRes, cRes] = await Promise.all([
+        gripLiveApi.listGrievances(token, { limit: 250 }),
+        gripLiveApi.listClusters(token, 100),
+      ]);
+      if (!gRes.ok) throw new Error(gRes.error ?? "Failed to load grievances.");
+      if (!cRes.ok) throw new Error(cRes.error ?? "Failed to load clusters.");
+
+      const metrics = computeLiveDistrictMetrics(
+        gRes.data?.grievances ?? [],
+        cRes.data?.clusters ?? []
+      );
+      setDistricts(metrics);
+      setSelectedDistrictName(metrics[0]?.district ?? "");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load geographic metrics."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [getIdToken, isLive]);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const items = await gripFrontendService.listDistrictMetrics();
-        if (active) {
-          setDistricts(items);
-          setSelectedDistrictName(items[0]?.district ?? "Bhopal");
-          setLoading(false);
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load geographic metrics."
-          );
-          setLoading(false);
-        }
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
+    const timer = setTimeout(() => {
+      void loadGeographic();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadGeographic]);
 
   const filtered = useMemo(() => {
-    if (regionFilter === "All") return districts;
-    return districts.filter((d) => d.regionZone === regionFilter);
-  }, [districts, regionFilter]);
+    const q = districtSearch.trim().toLowerCase();
+    return districts.filter((d) => {
+      if (regionFilter !== "All" && d.regionZone !== regionFilter) return false;
+      if (q) {
+        return `${d.district} ${d.division} ${d.dominantDepartment} ${d.hotspotWards.join(" ")}`
+          .toLowerCase()
+          .includes(q);
+      }
+      return true;
+    });
+  }, [districts, regionFilter, districtSearch]);
 
   const selectedDistrict = useMemo(() => {
     return (
@@ -66,7 +129,7 @@ export default function GeographicPage() {
   return (
     <AppShell
       pageTitle="MP Geographic Intelligence"
-      pageSubtitle="District and ward-level grievance concentration and recurring hotspot distribution across Madhya Pradesh."
+      pageSubtitle="District and ward-level grievance concentration and recurring hotspot matrix across Madhya Pradesh (schematic non-GIS regional grouping)."
       headerActions={
         <div
           className="inline-flex items-center p-1 bg-slate-200/70 rounded-md overflow-x-auto max-w-full"
@@ -92,34 +155,60 @@ export default function GeographicPage() {
         </div>
       }
     >
-      <SyntheticDataBanner
-        scopeLabel="Synthetic Madhya Pradesh District Metrics (01 Nov – 30 Nov 2026)"
-        detail="Derived deterministically from the centralized mock dataset — no live GIS telemetry connected."
+      <DataSourceBanner
+        scopeLabel={
+          isLive
+            ? `Live Firestore District Aggregation (${districts.length} district(s))`
+            : `Synthetic District Aggregation (${districts.length} district(s))`
+        }
+        detail="Schematic non-GIS district matrix computed dynamically from active grievances & clusters."
       />
 
+      <div className="bg-white border border-slate-200 rounded-md p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={districtSearch}
+            onChange={(e) => setDistrictSearch(e.target.value)}
+            placeholder="Filter by district, division, ward, or department..."
+            className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+        <span className="text-xs text-slate-500">
+          {filtered.length} district(s) shown
+        </span>
+      </div>
+
       {error ? (
-        <ErrorState message={error} />
+        <ErrorState message={error} onRetry={() => void loadGeographic()} />
       ) : loading ? (
         <LoadingSkeleton rows={6} columns={5} />
       ) : filtered.length === 0 ? (
         <EmptyState
-          title="No districts in selected region"
-          description="Select All regions to view all Madhya Pradesh districts in the synthetic dataset."
-          actionLabel="Show All Regions"
-          onAction={() => setRegionFilter("All")}
+          title="No districts match the selected filters"
+          description={
+            districts.length === 0 && isLive
+              ? "No grievances or clusters exist in Live Firestore yet. Add or import grievances to populate district intelligence."
+              : "Select All regions or clear the district search filter."
+          }
+          actionLabel="Reset Region & Search"
+          onAction={() => {
+            setRegionFilter("All");
+            setDistrictSearch("");
+          }}
         />
       ) : (
         <>
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Regional Hotspot Grid */}
             <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md p-5 space-y-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">
-                    Madhya Pradesh District Hotspot Matrix
+                    Madhya Pradesh District Hotspot Matrix (Schematic)
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Select any district block to inspect ward hotspots and dominant failure patterns.
+                    Select any district block to inspect ward hotspots, department patterns, and linked clusters.
                   </p>
                 </div>
                 <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
@@ -175,13 +264,13 @@ export default function GeographicPage() {
               </div>
             </div>
 
-            {/* Selected District Inspector */}
             {selectedDistrict ? (
               <div className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 space-y-5">
                 <div className="pb-4 border-b border-slate-200">
                   <div className="text-xs text-slate-500">
                     {selectedDistrict.division} Division ·{" "}
-                    {selectedDistrict.regionZone} Zone · Synthetic Sample
+                    {selectedDistrict.regionZone} Zone ·{" "}
+                    {isLive ? "Live Firestore" : "Synthetic Sample"}
                   </div>
                   <h2 className="mt-1 text-lg font-semibold text-slate-900">
                     {selectedDistrict.district} District Hotspot Profile
@@ -190,7 +279,7 @@ export default function GeographicPage() {
 
                 <div className="grid grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-md p-3 text-center">
                   <div>
-                    <div className="text-[11px] text-slate-500">Total Sample</div>
+                    <div className="text-[11px] text-slate-500">Total</div>
                     <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-slate-900">
                       {selectedDistrict.totalComplaints}
                     </div>
@@ -212,10 +301,22 @@ export default function GeographicPage() {
                 <div className="space-y-3 text-sm">
                   <div>
                     <div className="text-xs font-medium text-slate-500">
-                      Primary Affected Department
+                      Department Breakdown
                     </div>
-                    <div className="mt-0.5 font-medium text-slate-900">
-                      {selectedDistrict.dominantDepartment}
+                    <div className="mt-1 space-y-1 text-xs text-slate-800">
+                      {selectedDistrict.departmentBreakdown.length > 0 ? (
+                        selectedDistrict.departmentBreakdown.map((b) => (
+                          <div
+                            key={b.department}
+                            className="flex items-center justify-between"
+                          >
+                            <span>{b.department}</span>
+                            <span className="font-mono">{b.count}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <span>{selectedDistrict.dominantDepartment}</span>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -230,12 +331,30 @@ export default function GeographicPage() {
                     <div className="text-xs font-medium text-slate-500">
                       Identified Hotspot Wards / Circles
                     </div>
-                    <div className="mt-1 text-slate-800">
+                    <div className="mt-1 text-slate-800 text-xs">
                       {selectedDistrict.hotspotWards.length > 0
                         ? selectedDistrict.hotspotWards.join("  ·  ")
-                        : "No recurring ward hotspots in sample"}
+                        : "No recurring ward hotspots recorded"}
                     </div>
                   </div>
+                  {selectedDistrict.linkedClusterIds.length > 0 ? (
+                    <div>
+                      <div className="text-xs font-medium text-slate-500">
+                        Linked Clusters
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {selectedDistrict.linkedClusterIds.map((cId) => (
+                          <Link
+                            key={cId}
+                            href={`/intelligence?cluster=${encodeURIComponent(cId)}`}
+                            className="font-mono text-xs px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded hover:bg-blue-100"
+                          >
+                            {cId}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
@@ -257,14 +376,13 @@ export default function GeographicPage() {
             ) : null}
           </section>
 
-          {/* Complete District Concentration Table */}
           <section className="bg-white border border-slate-200 rounded-md overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200">
               <h2 className="text-base font-semibold text-slate-900">
                 District-Wise Recurrence Table
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Computed directly from synthetic sample records (01 Nov – 30 Nov 2026)
+                Computed dynamically from active {isLive ? "Live Firestore" : "synthetic"} grievance & cluster records.
               </p>
             </div>
             <div className="overflow-x-auto">
