@@ -1,0 +1,6 @@
+{
+  "name": "GRIP — Grievance Root-Cause Intelligence & Prevention",
+  "description": "AI-powered public-service grievance analytics, root-cause investigation, and preventive intervention platform for Madhya Pradesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

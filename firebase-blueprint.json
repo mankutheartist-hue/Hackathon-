@@ -1,0 +1,304 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authorized officer or analyst profile and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "analyst", "officer", "viewer"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "pending"] },
+        "department": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Grievance": {
+      "title": "Grievance",
+      "description": "Individual Madhya Pradesh public-service grievance preserving original text.",
+      "type": "object",
+      "properties": {
+        "grievanceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalDescription": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "normalizedDescription": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "language": { "type": "string", "enum": ["hi", "en", "hinglish", "unknown"] },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ward": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "submissionDate": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "reopened"] },
+        "resolutionRemarks": { "type": "string", "maxLength": 2000 },
+        "citizenFeedback": { "type": "string", "maxLength": 1000 },
+        "reopened": { "type": "integer" },
+        "clusterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isSynthetic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "grievanceId",
+        "originalDescription",
+        "normalizedDescription",
+        "language",
+        "department",
+        "category",
+        "district",
+        "ward",
+        "submissionDate",
+        "status",
+        "resolutionRemarks",
+        "citizenFeedback",
+        "reopened",
+        "clusterId",
+        "isSynthetic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Cluster": {
+      "title": "Cluster",
+      "description": "Group of recurring or semantically related citizen complaints.",
+      "type": "object",
+      "properties": {
+        "clusterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "grievanceIds": { "type": "array" },
+        "complaintCount": { "type": "integer" },
+        "recurrenceRate": { "type": "number" },
+        "growthRate": { "type": "number" },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["active", "under_investigation", "mitigating", "resolved"] },
+        "isSynthetic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clusterId",
+        "title",
+        "department",
+        "category",
+        "district",
+        "grievanceIds",
+        "complaintCount",
+        "recurrenceRate",
+        "growthRate",
+        "riskScore",
+        "riskLevel",
+        "status",
+        "isSynthetic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RootCauseReport": {
+      "title": "RootCauseReport",
+      "description": "Root-cause investigation report separating AI hypotheses from verified findings.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clusterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "probableCauses": { "type": "array" },
+        "fiveWhys": { "type": "array" },
+        "supportingEvidence": { "type": "array" },
+        "contradictoryEvidence": { "type": "array" },
+        "missingInformation": { "type": "array" },
+        "confidence": { "type": "number" },
+        "validationStatus": { "type": "string", "enum": ["pending_review", "approved", "needs_investigation", "rejected"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "validatedBy": { "type": "string", "maxLength": 128 },
+        "validatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId",
+        "clusterId",
+        "probableCauses",
+        "fiveWhys",
+        "supportingEvidence",
+        "contradictoryEvidence",
+        "missingInformation",
+        "confidence",
+        "validationStatus",
+        "createdBy",
+        "validatedBy",
+        "validatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Intervention": {
+      "title": "Intervention",
+      "description": "Preventive action assigned to an active officer with separated completion and evidence-backed verification.",
+      "type": "object",
+      "properties": {
+        "interventionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clusterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rootCauseReportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recommendedAction": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "assignedOfficer": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deadline": { "type": "string", "format": "date-time" },
+        "expectedOutcome": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["proposed", "approved", "in_progress", "completed", "verified_effective"] },
+        "baselineRecurrence": { "type": "integer" },
+        "completedBy": { "type": "string", "maxLength": 128 },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "postInterventionRecurrence": { "type": "integer" },
+        "measurementSource": { "type": "string", "enum": ["unmeasured", "deterministic_grievance_query"] },
+        "verificationWindowDays": { "type": "integer" },
+        "verificationEvidenceIds": { "type": "array" },
+        "effectivenessSummary": { "type": "string", "minLength": 10, "maxLength": 1000 },
+        "effectivenessVerifiedBy": { "type": "string", "maxLength": 128 },
+        "effectivenessVerifiedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "interventionId",
+        "clusterId",
+        "rootCauseReportId",
+        "recommendedAction",
+        "department",
+        "assignedOfficer",
+        "deadline",
+        "expectedOutcome",
+        "status",
+        "baselineRecurrence",
+        "completedBy",
+        "completedAt",
+        "postInterventionRecurrence",
+        "measurementSource",
+        "verificationWindowDays",
+        "verificationEvidenceIds",
+        "effectivenessSummary",
+        "effectivenessVerifiedBy",
+        "effectivenessVerifiedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ImportJob": {
+      "title": "ImportJob",
+      "description": "CSV/JSON dataset import job tracking caller-reported preview and commit outcomes.",
+      "type": "object",
+      "properties": {
+        "importId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "totalRecords": { "type": "integer" },
+        "validRecords": { "type": "integer" },
+        "rejectedRecords": { "type": "integer" },
+        "status": { "type": "string", "enum": ["previewed", "commit_reported", "partial_failure_reported", "failed"] },
+        "verificationMode": { "type": "string", "enum": ["caller_reported"] },
+        "sampleGrievanceId": { "type": "string", "maxLength": 128 },
+        "errors": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "importId",
+        "fileName",
+        "totalRecords",
+        "validRecords",
+        "rejectedRecords",
+        "status",
+        "verificationMode",
+        "sampleGrievanceId",
+        "errors",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only action audit log with explicit trustLevel.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": {
+          "type": "string",
+          "enum": [
+            "auth.session_verified",
+            "user.create",
+            "user.profile_update",
+            "user.role_update",
+            "user.status_update",
+            "grievance.create",
+            "grievance.update",
+            "grievance.officer_update",
+            "grievance.delete",
+            "cluster.create",
+            "cluster.update",
+            "cluster.delete",
+            "rootCauseReport.create",
+            "rootCauseReport.update",
+            "rootCauseReport.validate",
+            "rootCauseReport.delete",
+            "intervention.create",
+            "intervention.update",
+            "intervention.officer_progress",
+            "intervention.verify",
+            "intervention.delete",
+            "importJob.preview",
+            "importJob.commit_report",
+            "importJob.delete"
+          ]
+        },
+        "resourceType": { "type": "string", "enum": ["user", "grievance", "cluster", "rootCauseReport", "intervention", "importJob"] },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trustLevel": { "type": "string", "enum": ["caller_reported", "system_verified"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "metadata": { "type": "object" }
+      },
+      "required": [
+        "logId",
+        "actorUid",
+        "action",
+        "resourceType",
+        "resourceId",
+        "trustLevel",
+        "timestamp",
+        "metadata"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Officer and analyst identity profiles and RBAC role assignments."
+    },
+    "/grievances/{grievanceId}": {
+      "schema": { "$ref": "#/entities/Grievance" },
+      "description": "Citizen grievance records preserving original Hindi/English/Hinglish text."
+    },
+    "/clusters/{clusterId}": {
+      "schema": { "$ref": "#/entities/Cluster" },
+      "description": "Detected recurring complaint clusters and risk scores."
+    },
+    "/rootCauseReports/{reportId}": {
+      "schema": { "$ref": "#/entities/RootCauseReport" },
+      "description": "Root-cause hypotheses, Five Whys, evidence, and human validation state."
+    },
+    "/interventions/{interventionId}": {
+      "schema": { "$ref": "#/entities/Intervention" },
+      "description": "Preventive interventions assigned to officers with recurrence metrics."
+    },
+    "/importJobs/{importId}": {
+      "schema": { "$ref": "#/entities/ImportJob" },
+      "description": "Dataset import preview and commit job logs."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit logs."
+    }
+  }
+}

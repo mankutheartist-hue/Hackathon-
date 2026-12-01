@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Baseline zero-trust default-deny catch-all until GRIP collections are added in Phase 3
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
